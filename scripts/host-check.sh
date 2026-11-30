@@ -8,7 +8,7 @@
 # Exit-Code: 0 = alles ok, 1 = mindestens eine Warnung, 2 = mindestens ein Fehler.
 #
 # Wöchentlich per Cron (als root, neben Backup/Trivy):
-#   30 5 * * 1 /opt/haushalts-app/scripts/host-check.sh --quiet >> /var/log/haushalts-host-check.log 2>&1
+#   30 5 * * 1 bash /opt/haushalts-app/scripts/host-check.sh --quiet >> /var/log/haushalts-host-check.log 2>&1
 #
 # Auf dem Proxmox-HOST (nicht im Container) dieselbe Datei mit HOST_ROLE=proxmox
 # aufrufen - dann entfallen die Docker-/App-Prüfungen:
