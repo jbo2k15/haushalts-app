@@ -1,0 +1,11 @@
+# Der Builder macht "npm ci" aus dem Lockfile und danach "COPY . ." -
+# ohne diese Datei ueberschrieb ein auf dem Server vorhandenes
+# frontend/node_modules die frisch installierten Pakete (2026-11-30:
+# vite 8.3.4 vom Host + rolldown 1.3.4 aus dem Lockfile -> Build-Abbruch).
+node_modules
+dist
+test-results
+playwright-report
+e2e-screenshots
+.env
+.env.*
