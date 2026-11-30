@@ -165,13 +165,16 @@ Tägliches Backup der SQLite-Datenbank (21 Tage Aufbewahrung):
 ```bash
 # Cronjob einrichten (einmalig)
 crontab -e
-# Folgende Zeile einfügen:
-# 0 3 * * * /opt/haushalts-app/scripts/backup.sh >> /var/log/haushalts-backup.log 2>&1
+# Folgende Zeilen einfügen (Backup nachts, Health-Monitor mit Mail-Alarm alle 5 min):
+# 0 3 * * * bash /opt/haushalts-app/scripts/backup.sh >> /var/log/haushalts-backup.log 2>&1
+# */5 * * * * bash /opt/haushalts-app/scripts/monitor.sh >> /var/log/haushalts-monitor.log 2>&1
 
 # Manuell testen
 bash scripts/backup.sh
 ls -lh /opt/backups/haushalts-app/
 ```
+
+Skripte in der crontab immer mit `bash …` aufrufen: Ein direkter Aufruf hängt am Ausführungsrecht der Datei, und das kann ein `git pull`/`git reset` auf dem Server zurücksetzen. Dann scheitert der Cron still mit „Permission denied“ (so geschehen bis 2026-11-30: nächtliche Backups und Monitor liefen nie). Der Host-Check meldet ein zu altes Backup.
 
 ## Host-Check
 
@@ -185,7 +188,7 @@ bash scripts/host-check.sh
 HOST_ROLE=proxmox bash host-check.sh
 
 # Wöchentlich per Cron, nur Auffälligkeiten ins Log
-# 30 5 * * 1 /opt/haushalts-app/scripts/host-check.sh --quiet >> /var/log/haushalts-host-check.log 2>&1
+# 30 5 * * 1 bash /opt/haushalts-app/scripts/host-check.sh --quiet >> /var/log/haushalts-host-check.log 2>&1
 ```
 
 ## Container-CVEs (Trivy)

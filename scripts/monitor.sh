@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Health monitor — checks /api/health every run and sends email on failure/recovery.
 # Run via cron every 5 minutes:
-#   */5 * * * * /opt/haushalts-app/scripts/monitor.sh >> /var/log/haushalts-monitor.log 2>&1
+#   */5 * * * * bash /opt/haushalts-app/scripts/monitor.sh >> /var/log/haushalts-monitor.log 2>&1
 #
 # State is tracked in /tmp/haushalts-monitor-state:
 #   fail:<count>   — consecutive failures so far
