@@ -41,8 +41,13 @@ if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASS" ] || [ -z "$ADMIN_EMAIL" ]; then
 fi
 
 # ── Health check ─────────────────────────────────────────────────────────────
-HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
-  --max-time 10 "$BASE_URL/api/health" 2>/dev/null || echo "000")
+CHECK_URL="$BASE_URL/api/health"
+# Ohne -f und ohne "|| echo": curl schreibt bei jedem Fehler selbst einen
+# Code (000 = keine Verbindung). Vorher hing das Fallback-"000" daran an
+# ("000000" bzw. "500000").
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+  --max-time 10 "$CHECK_URL" 2>/dev/null) || true
+HTTP_CODE="${HTTP_CODE:-000}"
 
 NOW="$(TZ='Europe/Berlin' date '+%Y-%m-%d %H:%M:%S')"
 
@@ -86,7 +91,8 @@ if [ "$HTTP_CODE" = "200" ]; then
     send_email "✅ Haushalts-App wieder erreichbar" \
 "Die App ist wieder online.
 
-URL: ${FRONTEND_URL:-$BASE_URL}
+App: ${FRONTEND_URL:-$BASE_URL}
+Geprüft: $CHECK_URL
 Zeit: $NOW"
   fi
 
@@ -103,8 +109,9 @@ else
     send_email "🚨 Haushalts-App nicht erreichbar" \
 "Die App antwortet nicht mehr.
 
-URL: ${FRONTEND_URL:-$BASE_URL}
-HTTP-Status: $HTTP_CODE
+App: ${FRONTEND_URL:-$BASE_URL}
+Geprüft: $CHECK_URL
+HTTP-Status: $HTTP_CODE (000 = keine Verbindung)
 Zeit: $NOW
 Fehlschläge: $NEW_COUNT
 
