@@ -1,10 +1,10 @@
-# Node 24 (Active LTS). better-sqlite3 lists 24.x as supported, and no
-# dependency in this project has an upper Node-version bound (checked
-# 2026-07-21) - @prisma/streams-local only requires >=22, which 24 satisfies.
-FROM node:24-alpine
+# Node 26 (Active LTS seit Oktober 2026). better-sqlite3 liefert seit 12.10.0
+# Prebuilds für Node 26 (geprüft 2026-12-02); keine Abhängigkeit des Projekts
+# hat eine Obergrenze für die Node-Version.
+FROM node:26-alpine
 
 # OS-Pakete auf den aktuellen Alpine-Stand heben — schließt Base-Image-CVEs, die
-# unter dem Floating-Tag node:24-alpine noch nicht gepatcht sind (Trivy-Scan auf
+# unter dem Floating-Tag node:26-alpine noch nicht gepatcht sind (Trivy-Scan auf
 # dem Host, 2026-09-11), ergänzt den --pull-Ansatz aus scripts/deploy.sh.
 # Zusätzlich das gebündelte npm aktualisieren, das patcht dessen mitgelieferte
 # Deps (brace-expansion / ip-address / tar).
