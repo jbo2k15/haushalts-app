@@ -10,12 +10,14 @@ vi.mock('../../src/services/duty-feed.js', async (original) => ({
 }))
 vi.mock('../../src/services/push.js', () => ({
   sendPushToUser: vi.fn(),
+  sendPushToAdmins: vi.fn(),
 }))
 
 const ical = (await import('node-ical')).default
 const feedMock = (await import('../../src/services/duty-feed.js')).fetchDutyFeed
 const { syncDutyCalendar } = await import('../../src/services/duty-calendar.js')
-const { pushDutyState, retryPendingDutyPushes, resetDutyDoneState } = await import('../../src/services/duty-done.js')
+const { pushDutyState, retryPendingDutyPushes, resetDutyDoneState, resendDutyState, dutyPushTiming } = await import('../../src/services/duty-done.js')
+const { sendPushToAdmins } = await import('../../src/services/push.js')
 const { completeTask } = await import('../../src/domain/tasks.js')
 
 const ENV_KEYS = ['DUTY_ICAL_URL', 'DUTY_ICAL_LABEL', 'DUTY_ICAL_FILTER', 'DUTY_DONE_URL', 'DUTY_DONE_KEY']
@@ -50,6 +52,7 @@ beforeEach(async () => {
   delete process.env.DUTY_ICAL_FILTER
   delete process.env.DUTY_DONE_KEY
   resetDutyDoneState()
+  vi.mocked(sendPushToAdmins).mockReset()
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
   respond(200)
@@ -175,6 +178,91 @@ describe('Dienstplan: Rückmeldung an die Quelle', () => {
   it('meldet nichts für Aufgaben ohne ausstehende Meldung', async () => {
     expect(await pushDutyState((await morningTask()).id)).toBe('skipped')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('Dienstplan: Meldestatus, Hinweis an die Admins, erneut senden', () => {
+  it('merkt sich Zeitpunkt und Grund des letzten Fehlschlags und räumt nach Erfolg auf', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+    let task = await morningTask()
+    expect(task.externalAttemptAt).toBeInstanceOf(Date)
+    expect(task.externalPendingSince).toBeInstanceOf(Date)
+    expect(dutyPushTiming(task.id).nextAttemptAt).not.toBeNull()
+
+    respond(200)
+    later(15)
+    await retryPendingDutyPushes()
+    task = await morningTask()
+    expect(task).toMatchObject({ externalSync: 'synced', externalError: null, externalPendingSince: null })
+    expect(dutyPushTiming(task.id).nextAttemptAt).toBeNull()
+    expect(sendPushToAdmins).not.toHaveBeenCalled()
+  })
+
+  it('informiert die Admins einmal, wenn eine Meldung länger als 3 Stunden hängt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    later(170)
+    await retryPendingDutyPushes()
+    expect(sendPushToAdmins).not.toHaveBeenCalled()
+
+    later(15)
+    await retryPendingDutyPushes()
+    expect(sendPushToAdmins).toHaveBeenCalledTimes(1)
+    const body = vi.mocked(sendPushToAdmins).mock.calls[0][0].body
+    expect(body).toContain('Hühner: Futter runterlassen')
+    expect(body).toContain('01.12.')
+    expect(body).not.toContain('geheim123')
+
+    later(240)
+    await retryPendingDutyPushes()
+    expect(sendPushToAdmins).toHaveBeenCalledTimes(1)
+  })
+
+  it('informiert die Admins sofort, wenn die Quelle ablehnt', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    respond(404)
+    await tick()
+    await waitForSync('rejected')
+    await vi.waitFor(() => expect(sendPushToAdmins).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(sendPushToAdmins).mock.calls[0][0].body).toContain('abgelehnt')
+    expect((await morningTask()).externalError).toBe('404')
+  })
+
+  it('sendet auf Wunsch sofort erneut, auch nach einer Ablehnung', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+    const id = (await morningTask()).id
+
+    respond(404)
+    expect(await resendDutyState(id)).toBe('rejected') // ohne Wartezeit
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    respond(200)
+    expect(await resendDutyState(id)).toBe('ok')
+    expect((await morningTask()).externalSync).toBe('synced')
+
+    expect(await resendDutyState(id)).toBe('skipped') // nichts mehr offen
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('hält beim erneuten Senden eine verlangte Pause ein', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    respond(429, { 'retry-after': '1800' })
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('429'))
+    const id = (await morningTask()).id
+    expect(await resendDutyState(id)).toBe('paused')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dutyPushTiming(id).pausedUntil).not.toBeNull()
   })
 })
 

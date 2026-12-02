@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js'
 import { addDaysToDateString } from '../lib/dates.js'
 import { retryAfterMs } from './duty-feed.js'
+import { sendPushToAdmins } from './push.js'
 
 // Rückmeldung an die Quelle des Dienstplan-Kalenders: Wird ein Dienst in der
 // Haushalts-App abgehakt (oder der Haken zurückgenommen), meldet die App das
@@ -54,7 +55,16 @@ export function dutyDoneConfig() {
 // zurück, wenn etwas zu melden ist.
 export async function markDutyPending(task) {
   if (task.autoSource !== 'duty' || !task.externalUid || !dutyDoneConfig()) return false
-  await prisma.task.update({ where: { id: task.id }, data: { externalSync: 'pending' } })
+  // "Seit wann" zählt ab der ersten unbestätigten Änderung; eine weitere
+  // Änderung, solange die Meldung noch aussteht, setzt die Uhr nicht zurück.
+  const fresh = task.externalSync !== 'pending' || !task.externalPendingSince
+  await prisma.task.update({
+    where: { id: task.id },
+    data: {
+      externalSync: 'pending',
+      ...(fresh ? { externalPendingSince: new Date(), externalAlertedAt: null, externalError: null } : {}),
+    },
+  })
   return true
 }
 
@@ -89,6 +99,63 @@ function scheduleRetry(taskId) {
 
 const minutesText = ms => `${Math.ceil(ms / 60000)} min`
 
+// Hängt eine Meldung länger als das, oder lehnt die Quelle sie ab, bekommen
+// die Admins einmal eine Push-Nachricht (Details stehen im Admin-Bereich).
+export const STUCK_ALERT_MS = 3 * 60 * 60 * 1000
+
+const dateText = dueDate => dueDate.split('-').reverse().slice(0, 2).join('.') + '.'
+
+async function alertAdmins(task, body) {
+  // Erst merken, dann senden: ein Fehler beim Versand soll nicht alle
+  // 15 Minuten eine neue Nachricht auslösen.
+  await prisma.task.update({ where: { id: task.id }, data: { externalAlertedAt: new Date() } })
+  try {
+    await sendPushToAdmins({ title: 'Haushalt', body })
+  } catch (err) {
+    console.error('Dienstplan: Hinweis an die Admins nicht gesendet:', err.message)
+  }
+}
+
+async function alertStuckDuties(today) {
+  const stuck = await prisma.task.findMany({
+    where: {
+      autoSource: 'duty',
+      externalSync: 'pending',
+      externalAlertedAt: null,
+      externalPendingSince: { lte: new Date(Date.now() - STUCK_ALERT_MS) },
+      dueDate: { gte: addDaysToDateString(today, -1) },
+    },
+  })
+  for (const task of stuck) {
+    await alertAdmins(task, `Der Dienst „${task.title}“ (${dateText(task.dueDate)}) konnte seit über 3 Stunden nicht an den Dienstplan gemeldet werden. Details im Admin-Bereich unter Aufgaben.`)
+  }
+}
+
+// Für den Admin-Bereich: wann der nächste Versuch frühestens läuft und ob die
+// Quelle gerade eine Pause verlangt. null = unbekannt (z. B. nach Neustart).
+export function dutyPushTiming(taskId) {
+  const nextAt = backoff.get(taskId)?.nextAt
+  return {
+    nextAttemptAt: nextAt && nextAt > Date.now() ? new Date(nextAt + RETRY_SLACK_MS).toISOString() : null,
+    pausedUntil: pausedUntil > Date.now() ? new Date(pausedUntil).toISOString() : null,
+  }
+}
+
+// "Jetzt erneut senden" aus dem Admin-Bereich: übergeht den
+// Wiederholungsabstand und nimmt auch eine abgelehnte Meldung wieder auf.
+// Eine von der Quelle verlangte Pause gilt trotzdem.
+export async function resendDutyState(taskId) {
+  if (!dutyDoneConfig()) return 'off'
+  const task = await prisma.task.findUnique({ where: { id: taskId } })
+  if (!task || task.autoSource !== 'duty' || !task.externalUid) return 'skipped'
+  if (task.externalSync !== 'pending' && task.externalSync !== 'rejected') return 'skipped'
+  if (task.externalSync === 'rejected') {
+    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'pending', externalPendingSince: new Date(), externalAlertedAt: null } })
+  }
+  backoff.delete(taskId)
+  return pushDutyState(taskId, { immediate: true })
+}
+
 // Meldet den aktuellen Stand eines Dienstes (abgehakt oder nicht) an die
 // Quelle. Liest den Stand frisch aus der Datenbank, deshalb ist es egal, wie
 // oft und in welcher Reihenfolge das aufgerufen wird.
@@ -120,7 +187,9 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   } catch (err) {
     // Fehlertext kann die Adresse enthalten, der Schlüssel steht nur im Body.
     const delay = scheduleRetry(taskId)
-    console.warn(`Dienstplan: ${what} nicht zugestellt (${err?.name === 'TimeoutError' ? 'Timeout' : 'Verbindung fehlgeschlagen'}) - neuer Versuch frühestens in ${minutesText(delay)}`)
+    const timeout = err?.name === 'TimeoutError'
+    await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: timeout ? 'timeout' : 'network' } })
+    console.warn(`Dienstplan: ${what} nicht zugestellt (${timeout ? 'Timeout' : 'Verbindung fehlgeschlagen'}) - neuer Versuch frühestens in ${minutesText(delay)}`)
     return 'retry'
   }
   const status = res.status
@@ -131,20 +200,28 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
     // Nur als erledigt markieren, wenn sich der Stand inzwischen nicht wieder
     // geändert hat (Haken direkt danach zurückgenommen): dann bleibt "pending".
     const still = !!(await prisma.taskCompletion.findFirst({ where: { taskId, forDate: task.dueDate }, select: { id: true } }))
-    if (still === erledigt) {
-      await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'synced', externalPushedAt: new Date() } })
-    }
+    const now = new Date()
+    await prisma.task.update({
+      where: { id: taskId },
+      data: still === erledigt
+        ? { externalSync: 'synced', externalPushedAt: now, externalAttemptAt: now, externalError: null, externalPendingSince: null, externalAlertedAt: null }
+        : { externalAttemptAt: now, externalError: null },
+    })
     console.log(`Dienstplan: ${what} bestätigt (HTTP 200, ${ms} ms)`)
     return 'ok'
   }
   if (status === 404) {
     backoff.delete(taskId)
     console.error(`Dienstplan: ${what} abgelehnt (HTTP 404: Termin unbekannt oder Schlüssel ohne Berechtigung)`)
-    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected' } })
+    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: '404' } })
+    if (!task.externalAlertedAt) {
+      await alertAdmins(task, `Die Meldung für den Dienst „${task.title}“ (${dateText(task.dueDate)}) wurde vom Dienstplan abgelehnt. Details im Admin-Bereich unter Aufgaben.`)
+    }
     return 'rejected'
   }
 
   const delay = scheduleRetry(taskId)
+  await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: String(status) } })
   const wait = retryAfterMs(res)
   if (status === 429 || wait != null) {
     const pause = wait ?? DEFAULT_PAUSE_MS
@@ -160,8 +237,10 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
 // (kurz vor Mitternacht abgehakt, Quelle gerade nicht erreichbar), ältere
 // nicht mehr.
 export async function retryPendingDutyPushes() {
-  if (!dutyDoneConfig() || Date.now() < pausedUntil) return
+  if (!dutyDoneConfig()) return
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ }).format(new Date())
+  await alertStuckDuties(today)
+  if (Date.now() < pausedUntil) return
   const pending = await prisma.task.findMany({
     where: { autoSource: 'duty', externalSync: 'pending', dueDate: { gte: addDaysToDateString(today, -1) } },
     select: { id: true },
