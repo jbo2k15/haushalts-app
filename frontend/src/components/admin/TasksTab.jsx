@@ -3,6 +3,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import SortableTask from './SortableTask.jsx'
 import TaskFormFields from './TaskFormFields.jsx'
 import WeatherStatusCard from './WeatherStatusCard.jsx'
+import DutyTasksCard from './DutyTasksCard.jsx'
 import GlobalPauseCard from './GlobalPauseCard.jsx'
 import UnmatchedWasteCard from './UnmatchedWasteCard.jsx'
 import Card from '../ui/Card.jsx'
@@ -89,33 +90,7 @@ export default function TasksTab({
         </p>
       </Card>
 
-      {dutyTasks.length > 0 && (
-        <Card className="overflow-hidden mb-3" data-testid="duty-tasks-card">
-          <div className="px-4 py-3 bg-surface-container-high border-b border-outline">
-            <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Dienstplan</h2>
-          </div>
-          {dutyTasks.map(task => (
-            <div key={task.id} className="flex items-center gap-3 px-4 py-3 border-b border-outline last:border-b-0">
-              <div className="flex-1 min-w-0">
-                <span className="text-sm font-medium text-ink truncate">{task.title}</span>
-                <div className="text-xs text-ink-faint mt-0.5">
-                  {task.dueDate?.split('-').reverse().join('.')}
-                  {' · '}
-                  {task.isActive
-                    ? <span className="text-primary">Vorgemerkt</span>
-                    : <span className="text-ink-faint">Abgelaufen</span>}
-                </div>
-              </div>
-              {!task.isActive && (
-                <button onClick={() => onDelete(task.id)} className="min-h-11 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`Löschen ${task.title}`}>Löschen</button>
-              )}
-            </div>
-          ))}
-          <p className="text-xs text-ink-faint p-3">
-            Diese Dienste kommen automatisch aus dem Dienstplan-Kalender und erscheinen nur an ihrem Diensttag in der Aufgabenliste. Abgelaufene Einträge werden nach 7 Tagen automatisch entfernt.
-          </p>
-        </Card>
-      )}
+      <DutyTasksCard dutyTasks={dutyTasks} onDelete={onDelete} />
 
       <Card className="overflow-hidden">
         <div className="px-4 py-3 bg-surface-container-high border-b border-outline">

@@ -13,6 +13,7 @@ import storageRoutes from './routes/storage.js'
 import pausesRoutes from './routes/pauses.js'
 import fairnessRoutes from './routes/fairness.js' // Fairness-Statistik
 import displayRoutes from './routes/display.js' // Familien-Display
+import dutyRoutes from './routes/duty.js' // Dienstplan-Kalender: Meldestatus
 import { requireAuth } from './middleware/auth.js'
 import { addSSEClient, removeSSEClient } from './lib/sse.js'
 import { issueTicket, consumeTicket } from './lib/sseTickets.js'
@@ -69,6 +70,7 @@ export function createApp() {
   app.use('/api/pauses', pausesRoutes)
   app.use('/api/fairness', fairnessRoutes) // Fairness-Statistik
   app.use('/api/display', displayRoutes) // Familien-Display
+  app.use('/api/duty', dutyRoutes) // Dienstplan-Kalender: Meldestatus
 
   // Kurzlebiges Einmal-Ticket für die SSE-Verbindung ausgeben. requireAuth
   // stellt sicher, dass nur freigeschaltete Nutzer ohne offenen Passwortwechsel

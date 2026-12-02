@@ -20,10 +20,22 @@ const MAX_PAUSE_MS = 24 * 60 * 60 * 1000
 
 let cache = null // { url, etag, lastModified, events }
 let pausedUntil = 0
+// Ergebnis des letzten Abrufs für den Admin-Bereich: { at, ok, status, count,
+// error }. Nur im Arbeitsspeicher - nach einem Neustart läuft sofort ein Abruf.
+let lastFetch = null
+
+export function getDutyFeedStatus() {
+  return { lastFetch, pausedUntil: pausedUntil > Date.now() ? new Date(pausedUntil).toISOString() : null }
+}
+
+function remember(result) {
+  lastFetch = { at: new Date().toISOString(), ...result }
+}
 
 export function resetDutyFeedState() {
   cache = null
   pausedUntil = 0
+  lastFetch = null
 }
 
 // Retry-After: Sekunden oder HTTP-Datum. Liefert Millisekunden (begrenzt auf
@@ -79,6 +91,7 @@ export async function fetchDutyFeed(url, { attempts = 3, timeoutMs = 15000, back
       const ms = Date.now() - started
       if (res.status === 304 && cache) {
         console.log(`Dienstplan: Kalender abgerufen (HTTP 304, unverändert, ${ms} ms)`)
+        remember({ ok: true, status: 304, count: lastFetch?.count ?? null, error: null })
         return cache.events
       }
       if (res.status === 200) {
@@ -91,6 +104,7 @@ export async function fetchDutyFeed(url, { attempts = 3, timeoutMs = 15000, back
           events,
         }
         console.log(`Dienstplan: Kalender abgerufen (HTTP 200, ${count} Termine, ${ms} ms)`)
+        remember({ ok: true, status: 200, count, error: null })
         return events
       }
 
@@ -98,12 +112,16 @@ export async function fetchDutyFeed(url, { attempts = 3, timeoutMs = 15000, back
       if (res.status === 429 || wait != null) {
         const pause = wait ?? DEFAULT_PAUSE_MS
         pausedUntil = Date.now() + pause
+        remember({ ok: false, status: res.status, count: null, error: 'paused' })
         throw new Error(`HTTP ${res.status} - Abruf pausiert für ${pauseText(pause)}`)
       }
       lastError = new Error(`HTTP ${res.status}`)
       // Andere 4xx (Link falsch, Schlüssel ungültig) ändern sich nicht in
       // ein paar Sekunden.
-      if (res.status < 500) throw lastError
+      if (res.status < 500) {
+        remember({ ok: false, status: res.status, count: null, error: String(res.status) })
+        throw lastError
+      }
     }
 
     if (attempt < attempts) {
@@ -112,5 +130,6 @@ export async function fetchDutyFeed(url, { attempts = 3, timeoutMs = 15000, back
       await new Promise(resolve => setTimeout(resolve, wait))
     }
   }
+  remember({ ok: false, status: null, count: null, error: lastError.message.startsWith('HTTP ') ? lastError.message.slice(5) : lastError.message.startsWith('Timeout') ? 'timeout' : 'network' })
   throw lastError
 }

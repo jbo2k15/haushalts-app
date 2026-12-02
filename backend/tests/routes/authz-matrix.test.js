@@ -14,6 +14,7 @@ import storageRoutes from '../../src/routes/storage.js'
 import pausesRoutes from '../../src/routes/pauses.js'
 import fairnessRoutes from '../../src/routes/fairness.js'
 import displayRoutes from '../../src/routes/display.js'
+import dutyRoutes from '../../src/routes/duty.js'
 
 // Rechte-Matrix: JEDE Route der API muss hier bewusst einer Schutzstufe
 // zugeordnet sein, und der Test prüft das tatsächliche Verhalten dagegen.
@@ -132,6 +133,10 @@ const MATRIX = {
   'POST /api/display/storage/items/:id/restock': 'DISPLAY',
   'GET /api/display/storage': 'DISPLAY',
   'POST /api/display/storage/items/:id/adjust': 'DISPLAY',
+
+  // ── /api/duty (Dienstplan-Kalender: Meldestatus) ───────────────────────────
+  'GET /api/duty/status': 'ADMIN',
+  'POST /api/duty/:id/resend': 'ADMIN',
 }
 
 // Muss app.js entsprechen - wird unten gegen die echte App geprüft.
@@ -146,6 +151,7 @@ const MOUNTS = [
   ['/api/pauses', pausesRoutes],
   ['/api/fairness', fairnessRoutes],
   ['/api/display', displayRoutes],
+  ['/api/duty', dutyRoutes],
 ]
 
 const app = createApp()

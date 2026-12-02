@@ -129,6 +129,13 @@ model Task {
   externalUid      String?
   externalSync     String?
   externalPushedAt DateTime?
+  // Meldestatus fuer den Admin-Bereich: letzter Versuch, letzter Fehler
+  // ("503", "timeout", ...), seit wann die Meldung aussteht und wann die
+  // Admins darueber informiert wurden.
+  externalAttemptAt    DateTime?
+  externalError        String?
+  externalPendingSince DateTime?
+  externalAlertedAt    DateTime?
   allowMultiple    Boolean          @default(false)
   weatherDependent Boolean          @default(false)
   // Fairness-Statistik: Aufwand 1 = Leicht, 2 = Mittel, 3 = Aufwaendig.

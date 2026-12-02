@@ -10,6 +10,7 @@ vi.mock('../../src/services/duty-feed.js', async (original) => ({
 }))
 vi.mock('../../src/services/push.js', () => ({
   sendPushToUser: vi.fn(),
+  sendPushToAdmins: vi.fn(),
 }))
 
 const ical = (await import('node-ical')).default
