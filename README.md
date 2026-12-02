@@ -33,7 +33,7 @@ Mobile-first PWA für gemeinsames Haushaltsaufgaben-Management.
 ## Voraussetzungen
 
 - Docker + Docker Compose
-- Node.js 24 und npm (wie in CI und Docker-Images; für Backend-Tests und Playwright-E2E-Tests, die `deploy.sh` beim manuellen Deploy vor dem Build ausführt)
+- Node.js 26 und npm (wie in CI und Docker-Images; für Backend-Tests und Playwright-E2E-Tests, die `deploy.sh` beim manuellen Deploy vor dem Build ausführt)
 - Git
 - Cloudflare-Account (für externen Zugriff mit TLS)
 - Gmail-Account mit App-Passwort (für E-Mail-Versand)

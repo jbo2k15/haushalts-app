@@ -196,7 +196,7 @@ BACKUP_TAG="predeploy-$(date +%H%M)" bash "$SCRIPT_DIR/backup.sh" \
   || echo "! Pre-Deploy-Backup fehlgeschlagen — Deploy läuft trotzdem weiter." >&2
 
 echo "▸ Docker build für:$SERVICES"
-# --pull: node:24-alpine/nginx:alpine sind unversionierte Floating-Tags - ohne
+# --pull: node:26-alpine/nginx:alpine sind unversionierte Floating-Tags - ohne
 # --pull würde Docker den lokal gecachten Base-Layer weiterverwenden, auch wenn
 # der Tag inzwischen ein neueres (sicherheitsgepatchtes) Image referenziert
 # (Security-Scan 2026-08-01: Node-Sicherheitsrelease 2026-07-29 waere sonst
