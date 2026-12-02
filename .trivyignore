@@ -5,7 +5,7 @@
 # Halbjährlich prüfen, ob ein Fix verfügbar ist und der Eintrag entfernt werden kann.
 # Angelegt 2026-09-11 (Security-Routine-Erweiterung, siehe TODO.md + Security-Memo).
 
-# --- Gebündeltes npm im node:24-alpine: läuft nicht zur Container-Laufzeit ---
+# --- Gebündeltes npm im node:26-alpine: läuft nicht zur Container-Laufzeit ---
 # 2026-10-31 bereinigt: brace-expansion/ip-address/tar/http-cache-semantics-Einträge
 # entfernt — mit npm 12.2.1 meldet `trivy image --ignorefile /dev/null` sie nicht mehr.
 CVE-2026-109383         # undici Zertifikatsprüfung-Bypass (npm-Bundle) — npm 12.2.1 bündelt node-gyp 13.0.0 mit undici 6.29.0; Fix 6.29.1, node-gyp 13.1.0 nutzt undici ^8 → wartet auf npm-Release (2026-10-31)
