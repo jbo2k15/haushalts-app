@@ -15,6 +15,7 @@ const BADGES = {
   open: ['neutral', 'Noch offen'],
   local: ['neutral', 'Nur hier abgehakt'],
   reported: ['success', 'Gemeldet'],
+  confirmed: ['success', 'Im Kalender bestätigt'],
   remote: ['success', 'Von dort übernommen'],
   pending: ['warning', 'Steht aus'],
   rejected: ['danger', 'Abgelehnt'],

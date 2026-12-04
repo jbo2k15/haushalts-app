@@ -29,7 +29,9 @@ function nextFetchAt() {
 
 // open     noch nicht abgehakt, nichts zu melden
 // local    abgehakt, aber nie gemeldet (Rückmeldung war aus)
-// reported abgehakt und von der Quelle bestätigt
+// reported  abgehakt und von der Quelle auf unsere Meldung hin bestätigt
+// confirmed abgehakt, und der Kalender der Quelle zeigt denselben Stand
+//           (ohne bestätigte eigene Meldung)
 // remote   Haken kam aus der Quelle
 // pending  Meldung (Haken gesetzt oder zurückgenommen) steht aus
 // rejected Quelle hat die Meldung abgelehnt
@@ -38,7 +40,8 @@ function stateOf(task, completion) {
   if (task.externalSync === 'rejected') return 'rejected'
   if (!completion) return 'open'
   if (task.externalSync !== 'synced') return 'local'
-  return completion.completedBy ? 'reported' : 'remote'
+  if (!completion.completedBy) return 'remote'
+  return task.externalPushedAt ? 'reported' : 'confirmed'
 }
 
 export async function getDutyStatus() {

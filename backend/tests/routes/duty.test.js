@@ -73,7 +73,8 @@ describe('GET /api/duty/status', () => {
     const pending = await duty('Hängt', { sortOrder: 4, externalSync: 'pending', externalError: '503', externalAttemptAt: new Date(), externalPendingSince: new Date() })
     const rejected = await duty('Abgelehnt', { sortOrder: 5, externalSync: 'rejected', externalError: '404' })
     const local = await duty('Nur hier', { sortOrder: 6 })
-    for (const t of [reported, pending, rejected, local]) {
+    const confirmed = await duty('Im Kalender', { sortOrder: 7, externalSync: 'synced' })
+    for (const t of [reported, pending, rejected, local, confirmed]) {
       await prisma.taskCompletion.create({ data: { taskId: t.id, forDate: TODAY, completedBy: admin.id } })
     }
     await prisma.taskCompletion.create({ data: { taskId: remote.id, forDate: TODAY } })
@@ -91,6 +92,7 @@ describe('GET /api/duty/status', () => {
     expect(states[pending.id]).toMatchObject({ state: 'pending', error: '503' })
     expect(states[rejected.id]).toMatchObject({ state: 'rejected', error: '404' })
     expect(states[local.id]).toMatchObject({ state: 'local', error: null })
+    expect(states[confirmed.id]).toMatchObject({ state: 'confirmed', completedBy: 'Admin' })
     expect(JSON.stringify(res.body)).not.toContain('geheim123')
     expect(JSON.stringify(res.body)).not.toContain('example.com')
   })

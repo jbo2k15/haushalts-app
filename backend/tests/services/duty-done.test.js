@@ -320,6 +320,47 @@ describe('Dienstplan: Erledigt-Status aus dem Abo', () => {
     expect(await isTicked()).toBe(false)
   })
 
+  it('wertet eine hängende Meldung als angekommen, wenn der Kalender denselben Stand zeigt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+
+    // Kalender zeigt noch "offen": Meldung bleibt vorgemerkt
+    feedMock.mockResolvedValue(feed({ 'HUHN-ERLEDIGT': 'FALSE' }))
+    await syncDutyCalendar()
+    expect((await morningTask()).externalSync).toBe('pending')
+    expect(await isTicked()).toBe(true)
+
+    // Kalender zeigt "erledigt": nichts mehr zu melden
+    feedMock.mockResolvedValue(feed({ 'HUHN-ERLEDIGT': 'TRUE' }))
+    await syncDutyCalendar()
+    expect(await morningTask()).toMatchObject({ externalSync: 'synced', externalError: null, externalPendingSince: null })
+    expect(await isTicked()).toBe(true)
+    expect(JSON.stringify(log.mock.calls)).toContain('nicht mehr nötig')
+
+    later(300)
+    await retryPendingDutyPushes()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sendPushToAdmins).not.toHaveBeenCalled()
+  })
+
+  it('wertet auch ein zurückgenommenes Abhaken als angekommen, wenn der Kalender "offen" zeigt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    await tick()
+    await waitForSync('synced')
+    respond(503)
+    await tick(false)
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+
+    feedMock.mockResolvedValue(feed({ 'HUHN-ERLEDIGT': 'FALSE' }))
+    await syncDutyCalendar()
+    expect((await morningTask()).externalSync).toBe('synced')
+    expect(await isTicked()).toBe(false)
+  })
+
   it('ändert nichts, wenn das Feld fehlt', async () => {
     await tick()
     await waitForSync('synced')

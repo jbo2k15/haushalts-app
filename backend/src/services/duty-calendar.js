@@ -126,15 +126,29 @@ export function dutyFromEvent(event, { filter = '', label = '' } = {}) {
 // Übernimmt den Erledigt-Status aus dem Abo für einen Dienst von heute (nur
 // am Diensttag lässt er sich abhaken). Gibt true zurück, wenn sich der Haken
 // geändert hat.
-//   - eigene Meldung steht noch aus oder wurde eben erst bestätigt: der eigene
-//     Stand gewinnt (das Abo kann kurz hinterherhinken)
+//   - eigene Meldung steht noch aus: zeigt das Abo schon genau den Stand, den
+//     wir melden wollten, gilt sie als angekommen und wird nicht mehr
+//     wiederholt (die Quelle kann einen Haken trotz Fehlerantwort gesetzt
+//     haben, oder jemand hat ihn dort von Hand gesetzt); sonst gewinnt der
+//     eigene Stand und die Meldung läuft weiter
+//   - eigene Meldung wurde eben erst bestätigt: der eigene Stand gewinnt (das
+//     Abo kann kurz hinterherhinken)
 //   - Quelle sagt erledigt, hier offen: Haken setzen (ohne Person)
 //   - Quelle sagt offen, hier abgehakt: Haken nur entfernen, wenn beide Seiten
 //     schon einmal übereinstimmten ("synced") - ein Haken, der die Quelle nie
 //     erreicht hat, bleibt stehen
 async function applyRemoteDone(task, duty, today) {
   if (duty.done == null || task.dueDate !== today || !task.isActive) return false
-  if (task.externalSync === 'pending') return false
+  if (task.externalSync === 'pending') {
+    const done = !!(await prisma.taskCompletion.findFirst({ where: { taskId: task.id, forDate: task.dueDate }, select: { id: true } }))
+    if (duty.done !== done) return false
+    await prisma.task.update({
+      where: { id: task.id },
+      data: { externalSync: 'synced', externalPushedAt: null, externalError: null, externalPendingSince: null, externalAlertedAt: null },
+    })
+    console.log(`Dienstplan: Rückmeldung "${task.title}" (${task.dueDate}, erledigt=${done}) nicht mehr nötig - der Kalender zeigt diesen Stand bereits`)
+    return false
+  }
   if (task.externalPushedAt && Date.now() - new Date(task.externalPushedAt).getTime() < PUSH_SETTLE_MS) return false
 
   const completion = await prisma.taskCompletion.findFirst({ where: { taskId: task.id, forDate: task.dueDate } })
