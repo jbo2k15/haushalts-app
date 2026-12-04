@@ -99,6 +99,29 @@ function scheduleRetry(taskId) {
 
 const minutesText = ms => `${Math.ceil(ms / 60000)} min`
 
+// Antworttext einer fehlgeschlagenen Meldung fürs Log: Inhaltstyp,
+// Retry-After und die ersten Zeichen des Textes, einzeilig. Schlüssel und
+// Adresse werden unkenntlich gemacht, falls die Gegenseite sie zurückschickt.
+const BODY_LOG_CHARS = 500
+
+async function failureDetail(res, config) {
+  let body = ''
+  try {
+    body = typeof res.text === 'function' ? String(await res.text()) : ''
+  } catch {
+    body = '(Antworttext nicht lesbar)'
+  }
+  body = body.replaceAll(config.key, '<SCHLÜSSEL>').replaceAll(config.url, '<URL>').replace(/\s+/g, ' ').trim()
+  if (body.length > BODY_LOG_CHARS) body = `${body.slice(0, BODY_LOG_CHARS)}… (gekürzt)`
+  const parts = []
+  const type = res.headers?.get?.('content-type')
+  const retryAfter = res.headers?.get?.('retry-after')
+  if (type) parts.push(`Content-Type: ${type}`)
+  if (retryAfter) parts.push(`Retry-After: ${retryAfter}`)
+  parts.push(`Antwort: ${body || '(leer)'}`)
+  return ` | ${parts.join(' | ')}`
+}
+
 // Hängt eine Meldung länger als das, oder lehnt die Quelle sie ab, bekommen
 // die Admins einmal eine Push-Nachricht (Details stehen im Admin-Bereich).
 export const STUCK_ALERT_MS = 3 * 60 * 60 * 1000
@@ -194,6 +217,9 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   }
   const status = res.status
   const ms = Date.now() - started
+  // Bei einem Fehlschlag den Antworttext fürs Log holen - er sagt der
+  // Gegenseite, warum sie abgelehnt hat.
+  const detail = status === 200 ? '' : await failureDetail(res, config)
 
   if (status === 200) {
     backoff.delete(taskId)
@@ -212,7 +238,7 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   }
   if (status === 404) {
     backoff.delete(taskId)
-    console.error(`Dienstplan: ${what} abgelehnt (HTTP 404: Termin unbekannt oder Schlüssel ohne Berechtigung)`)
+    console.error(`Dienstplan: ${what} abgelehnt (HTTP 404: Termin unbekannt oder Schlüssel ohne Berechtigung)${detail}`)
     await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: '404' } })
     if (!task.externalAlertedAt) {
       await alertAdmins(task, `Die Meldung für den Dienst „${task.title}“ (${dateText(task.dueDate)}) wurde vom Dienstplan abgelehnt. Details im Admin-Bereich unter Aufgaben.`)
@@ -226,10 +252,10 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   if (status === 429 || wait != null) {
     const pause = wait ?? DEFAULT_PAUSE_MS
     pausedUntil = Date.now() + pause
-    console.warn(`Dienstplan: ${what} fehlgeschlagen (HTTP ${status}) - Quelle bittet um Pause, Rückmeldungen ruhen ${minutesText(pause)}`)
+    console.warn(`Dienstplan: ${what} fehlgeschlagen (HTTP ${status}) - Quelle bittet um Pause, Rückmeldungen ruhen ${minutesText(pause)}${detail}`)
     return 'paused'
   }
-  console.warn(`Dienstplan: ${what} fehlgeschlagen (HTTP ${status}) - neuer Versuch frühestens in ${minutesText(delay)}`)
+  console.warn(`Dienstplan: ${what} fehlgeschlagen (HTTP ${status}) - neuer Versuch frühestens in ${minutesText(delay)}${detail}`)
   return 'retry'
 }
 

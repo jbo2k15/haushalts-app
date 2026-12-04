@@ -33,8 +33,9 @@ const feed = (extraMorning = {}) => ({ a: event('uid-morgens', 8, extraMorning),
 
 let fetchMock
 let user
-const respond = (status, headers = {}) => fetchMock.mockResolvedValue({
+const respond = (status, headers = {}, body) => fetchMock.mockResolvedValue({
   status, ok: status === 200, headers: { get: name => headers[name.toLowerCase()] ?? null },
+  ...(body === undefined ? {} : { text: async () => body }),
 })
 const later = minutes => vi.setSystemTime(new Date(Date.now() + minutes * 60000))
 const morningTask = () => prisma.task.findFirst({ where: { externalUid: 'uid-morgens' } })
@@ -199,6 +200,24 @@ describe('Dienstplan: Meldestatus, Hinweis an die Admins, erneut senden', () => 
     expect(task).toMatchObject({ externalSync: 'synced', externalError: null, externalPendingSince: null })
     expect(dutyPushTiming(task.id).nextAttemptAt).toBeNull()
     expect(sendPushToAdmins).not.toHaveBeenCalled()
+  })
+
+  it('schreibt bei einem Fehlschlag den Antworttext ins Log, ohne Schlüssel und Adresse', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    respond(503, { 'content-type': 'application/json', 'retry-after': '120' },
+      `{"error":"quota",\n "key":"geheim123","url":"${DONE_URL}","text":"${'x'.repeat(600)}"}`)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+    await vi.waitFor(() => expect(JSON.stringify(warn.mock.calls)).toContain('Antwort:'))
+    const line = warn.mock.calls.map(c => c.join(' ')).find(l => l.includes('Antwort:'))
+    expect(line).toContain('HTTP 503')
+    expect(line).toContain('Content-Type: application/json')
+    expect(line).toContain('Retry-After: 120')
+    expect(line).toContain('"error":"quota"')
+    expect(line).toContain('(gekürzt)')
+    expect(line).not.toContain('geheim123')
+    expect(line).not.toContain('example.com')
+    expect(line).not.toContain('\n')
   })
 
   it('informiert die Admins einmal, wenn eine Meldung länger als 3 Stunden hängt', async () => {
