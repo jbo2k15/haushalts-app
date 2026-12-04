@@ -204,7 +204,7 @@ describe('Dienstplan: Meldestatus, Hinweis an die Admins, erneut senden', () => 
 
   it('schreibt bei einem Fehlschlag den Antworttext ins Log, ohne Schlüssel und Adresse', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    respond(503, { 'content-type': 'application/json', 'retry-after': '120' },
+    respond(503, { 'content-type': 'application/json', 'retry-after': '120', 'x-request-id': 'req-4711', server: 'nginx' },
       `{"error":"quota",\n "key":"geheim123","url":"${DONE_URL}","text":"${'x'.repeat(600)}"}`)
     await tick()
     await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
@@ -213,6 +213,8 @@ describe('Dienstplan: Meldestatus, Hinweis an die Admins, erneut senden', () => 
     expect(line).toContain('HTTP 503')
     expect(line).toContain('Content-Type: application/json')
     expect(line).toContain('Retry-After: 120')
+    expect(line).toContain('X-Request-ID: req-4711')
+    expect(line).toContain('Server: nginx')
     expect(line).toContain('"error":"quota"')
     expect(line).toContain('(gekürzt)')
     expect(line).not.toContain('geheim123')

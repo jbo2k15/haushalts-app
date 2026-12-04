@@ -100,7 +100,7 @@ function scheduleRetry(taskId) {
 const minutesText = ms => `${Math.ceil(ms / 60000)} min`
 
 // Antworttext einer fehlgeschlagenen Meldung fürs Log: Inhaltstyp,
-// Retry-After und die ersten Zeichen des Textes, einzeilig. Schlüssel und
+// Retry-After, X-Request-ID, Server und die ersten Zeichen des Textes, einzeilig. Schlüssel und
 // Adresse werden unkenntlich gemacht, falls die Gegenseite sie zurückschickt.
 const BODY_LOG_CHARS = 500
 
@@ -114,10 +114,12 @@ async function failureDetail(res, config) {
   body = body.replaceAll(config.key, '<SCHLÜSSEL>').replaceAll(config.url, '<URL>').replace(/\s+/g, ' ').trim()
   if (body.length > BODY_LOG_CHARS) body = `${body.slice(0, BODY_LOG_CHARS)}… (gekürzt)`
   const parts = []
-  const type = res.headers?.get?.('content-type')
-  const retryAfter = res.headers?.get?.('retry-after')
-  if (type) parts.push(`Content-Type: ${type}`)
-  if (retryAfter) parts.push(`Retry-After: ${retryAfter}`)
+  // Server und X-Request-ID zeigen der Gegenseite, ob die Antwort aus ihrer
+  // Anwendung kam oder von einer Schicht davor (Webserver, Proxy).
+  for (const [name, label] of [['content-type', 'Content-Type'], ['retry-after', 'Retry-After'], ['x-request-id', 'X-Request-ID'], ['server', 'Server']]) {
+    const value = res.headers?.get?.(name)
+    if (value) parts.push(`${label}: ${String(value).replaceAll(config.key, '<SCHLÜSSEL>').slice(0, 120)}`)
+  }
   parts.push(`Antwort: ${body || '(leer)'}`)
   return ` | ${parts.join(' | ')}`
 }
