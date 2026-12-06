@@ -62,7 +62,7 @@ export async function markDutyPending(task) {
     where: { id: task.id },
     data: {
       externalSync: 'pending',
-      ...(fresh ? { externalPendingSince: new Date(), externalAlertedAt: null, externalError: null } : {}),
+      ...(fresh ? { externalPendingSince: new Date(), externalAlertedAt: null, externalError: null, externalRequestId: null } : {}),
     },
   })
   return true
@@ -103,6 +103,13 @@ const minutesText = ms => `${Math.ceil(ms / 60000)} min`
 // Retry-After, X-Request-ID, Server und die ersten Zeichen des Textes, einzeilig. Schlüssel und
 // Adresse werden unkenntlich gemacht, falls die Gegenseite sie zurückschickt.
 const BODY_LOG_CHARS = 500
+
+// X-Request-ID der Quelle für die Anzeige im Admin-Bereich: nur
+// unverfängliche Zeichen und begrenzte Länge, sonst lieber gar nichts.
+function requestIdOf(res) {
+  const value = String(res.headers?.get?.('x-request-id') ?? '').trim()
+  return /^[A-Za-z0-9._:-]{1,80}$/.test(value) ? value : null
+}
 
 async function failureDetail(res, config) {
   let body = ''
@@ -213,7 +220,7 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
     // Fehlertext kann die Adresse enthalten, der Schlüssel steht nur im Body.
     const delay = scheduleRetry(taskId)
     const timeout = err?.name === 'TimeoutError'
-    await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: timeout ? 'timeout' : 'network' } })
+    await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: timeout ? 'timeout' : 'network', externalRequestId: null } })
     console.warn(`Dienstplan: ${what} nicht zugestellt (${timeout ? 'Timeout' : 'Verbindung fehlgeschlagen'}) - neuer Versuch frühestens in ${minutesText(delay)}`)
     return 'retry'
   }
@@ -232,8 +239,8 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
     await prisma.task.update({
       where: { id: taskId },
       data: still === erledigt
-        ? { externalSync: 'synced', externalPushedAt: now, externalAttemptAt: now, externalError: null, externalPendingSince: null, externalAlertedAt: null }
-        : { externalAttemptAt: now, externalError: null },
+        ? { externalSync: 'synced', externalPushedAt: now, externalAttemptAt: now, externalError: null, externalRequestId: null, externalPendingSince: null, externalAlertedAt: null }
+        : { externalAttemptAt: now, externalError: null, externalRequestId: null },
     })
     console.log(`Dienstplan: ${what} bestätigt (HTTP 200, ${ms} ms)`)
     return 'ok'
@@ -241,7 +248,7 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   if (status === 404) {
     backoff.delete(taskId)
     console.error(`Dienstplan: ${what} abgelehnt (HTTP 404: Termin unbekannt oder Schlüssel ohne Berechtigung)${detail}`)
-    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: '404' } })
+    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: '404', externalRequestId: requestIdOf(res) } })
     if (!task.externalAlertedAt) {
       await alertAdmins(task, `Die Meldung für den Dienst „${task.title}“ (${dateText(task.dueDate)}) wurde vom Dienstplan abgelehnt. Details im Admin-Bereich unter Aufgaben.`)
     }
@@ -249,7 +256,7 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
   }
 
   const delay = scheduleRetry(taskId)
-  await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: String(status) } })
+  await prisma.task.update({ where: { id: taskId }, data: { externalAttemptAt: new Date(), externalError: String(status), externalRequestId: requestIdOf(res) } })
   const wait = retryAfterMs(res)
   if (status === 429 || wait != null) {
     const pause = wait ?? DEFAULT_PAUSE_MS

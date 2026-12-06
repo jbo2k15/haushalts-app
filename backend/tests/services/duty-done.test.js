@@ -222,6 +222,26 @@ describe('Dienstplan: Meldestatus, Hinweis an die Admins, erneut senden', () => 
     expect(line).not.toContain('\n')
   })
 
+  it('merkt sich die Request-ID des letzten Fehlversuchs und verwirft unpassende Werte', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    respond(503, { 'x-request-id': '809935135952eb7ba737fe7fc4ca97b0' })
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalRequestId).toBe('809935135952eb7ba737fe7fc4ca97b0'))
+    const id = (await morningTask()).id
+
+    respond(503, { 'x-request-id': 'geheim123 <script>' })
+    expect(await resendDutyState(id)).toBe('retry')
+    expect((await morningTask()).externalRequestId).toBeNull()
+
+    respond(503, { 'x-request-id': 'abc-123' })
+    await resendDutyState(id)
+    expect((await morningTask()).externalRequestId).toBe('abc-123')
+
+    respond(200)
+    expect(await resendDutyState(id)).toBe('ok')
+    expect((await morningTask()).externalRequestId).toBeNull()
+  })
+
   it('informiert die Admins einmal, wenn eine Meldung länger als 3 Stunden hängt', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     respond(503)

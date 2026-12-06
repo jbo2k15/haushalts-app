@@ -78,6 +78,7 @@ export async function getDutyStatus() {
         reportedAt: task.externalPushedAt,
         attemptAt: task.externalAttemptAt,
         error: state === 'pending' || state === 'rejected' ? task.externalError : null,
+        requestId: state === 'pending' || state === 'rejected' ? task.externalRequestId : null,
         pendingSince: state === 'pending' ? task.externalPendingSince : null,
         ...timing,
       }

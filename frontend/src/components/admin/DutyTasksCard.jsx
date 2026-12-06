@@ -160,6 +160,11 @@ export default function DutyTasksCard({ dutyTasks, onDelete }) {
                     ? ` Meldungen ruhen bis ${when(info.pausedUntil)}.`
                     : info.nextAttemptAt ? ` Nächster Versuch ${when(info.nextAttemptAt)}.` : ''}
                 </p>
+                {info.requestId && (
+                  <p className="text-xs text-ink-muted mt-1">
+                    Request-ID des Dienstplans: <span className="font-mono break-all select-all">{info.requestId}</span>
+                  </p>
+                )}
                 <Button className="mt-2 min-h-11" disabled={sending === task.id} onClick={() => resend(task)}>
                   {sending === task.id ? 'Sendet …' : 'Jetzt erneut senden'}
                 </Button>

@@ -144,7 +144,7 @@ async function applyRemoteDone(task, duty, today) {
     if (duty.done !== done) return false
     await prisma.task.update({
       where: { id: task.id },
-      data: { externalSync: 'synced', externalPushedAt: null, externalError: null, externalPendingSince: null, externalAlertedAt: null },
+      data: { externalSync: 'synced', externalPushedAt: null, externalError: null, externalRequestId: null, externalPendingSince: null, externalAlertedAt: null },
     })
     console.log(`Dienstplan: Rückmeldung "${task.title}" (${task.dueDate}, erledigt=${done}) nicht mehr nötig - der Kalender zeigt diesen Stand bereits`)
     return false

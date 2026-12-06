@@ -134,6 +134,8 @@ model Task {
   // Admins darueber informiert wurden.
   externalAttemptAt    DateTime?
   externalError        String?
+  // X-Request-ID der Quelle zum letzten Fehlversuch (fuer deren Fehlersuche)
+  externalRequestId    String?
   externalPendingSince DateTime?
   externalAlertedAt    DateTime?
   allowMultiple    Boolean          @default(false)
