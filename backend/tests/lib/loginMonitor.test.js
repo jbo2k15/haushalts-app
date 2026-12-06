@@ -29,7 +29,7 @@ describe('loginMonitor', () => {
 
   it('nennt im Alert die häufigsten IPs und maskierten Konten', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    for (let i = 0; i < 15; i++) recordFailedLogin({ ip: '203.0.113.7', email: 'tobias@example.com', knownUser: true })
+    for (let i = 0; i < 15; i++) recordFailedLogin({ ip: '203.0.113.7', email: 'testnutzer@example.com', knownUser: true })
     for (let i = 0; i < 5; i++) recordFailedLogin({ ip: '198.51.100.2', email: 'admin@example.com', knownUser: false })
 
     expect(warn).toHaveBeenCalledTimes(1)
@@ -37,7 +37,7 @@ describe('loginMonitor', () => {
     expect(msg).toContain('[SECURITY] Mindestens 20 fehlgeschlagene Login-Versuche')
     expect(msg).toContain('203.0.113.7 (15x)')
     expect(msg).toContain('t***@example.com (15x)')
-    expect(msg).not.toContain('tobias@example.com')
+    expect(msg).not.toContain('testnutzer@example.com')
   })
 
   it('protokolliert jeden Fehlversuch mit IP und maskierter E-Mail', () => {
