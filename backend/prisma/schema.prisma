@@ -138,6 +138,8 @@ model Task {
   externalRequestId    String?
   externalPendingSince DateTime?
   externalAlertedAt    DateTime?
+  // Zeitpunkt der Push-Erinnerung vor dem Dienst (services/duty-reminder.js)
+  dutyRemindedAt       DateTime?
   allowMultiple    Boolean          @default(false)
   weatherDependent Boolean          @default(false)
   // Fairness-Statistik: Aufwand 1 = Leicht, 2 = Mittel, 3 = Aufwaendig.
