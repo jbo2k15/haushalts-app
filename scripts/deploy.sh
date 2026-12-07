@@ -218,5 +218,18 @@ bash scripts/smoke-test.sh
 
 echo "$CURRENT_HEAD" > "$LAST_DEPLOY_FILE"
 
+# Aufraeumen nach erfolgreichem Deploy: jeder Build legt durch --pull und
+# CACHE_BUST rund 1-1,5 GB Build-Cache an, der nie wieder abgebaut wurde
+# (Host-Check 2026-12-07: / zu 82 % voll, davon 4,9 GB Build-Cache). Cache der
+# letzten 48 h bleibt erhalten - CACHE_BUST invalidiert ohnehin einmal pro Tag,
+# mehrere Deploys am selben Tag bauen so weiter schnell. Dazu nur unbenannte
+# ("dangling") Images, die der Rebuild hinterlaesst; Volumes werden NIE
+# angefasst (Datenbank). Best-effort: ein Fehler hier bricht den Deploy nicht ab.
+echo "▸ Docker aufräumen (Build-Cache > 48 h, unbenannte Images)..."
+docker builder prune -f --filter until=48h >/dev/null \
+  || echo "! docker builder prune fehlgeschlagen — ignoriert." >&2
+docker image prune -f >/dev/null \
+  || echo "! docker image prune fehlgeschlagen — ignoriert." >&2
+
 echo ""
 echo "✓ Deploy abgeschlossen ($SERVICES neu gebaut)."
