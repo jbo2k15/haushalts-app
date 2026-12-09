@@ -552,7 +552,10 @@ export function startScheduler() {
       ['cleanupOldWasteTasks', cleanupOldWasteTasks],
       ['updateTrophyCache', updateTrophyCache],
       ['syncWasteCalendar', syncWasteCalendar],
-      ['syncDutyCalendar', syncDutyCalendar],
+      // Nur dieser Abruf gleicht auch die Dienste von gestern ab (spät in der
+      // Quelle gesetzte Haken, siehe duty-calendar.js). Muss nach expireOnce
+      // laufen: der Abgleich räumt dessen Verfallen-Eintrag wieder weg.
+      ['syncDutyCalendar', () => syncDutyCalendar({ reconcileYesterday: true })],
       // Zuletzt: expireWeeklyTasks/expireMonthlyTasks oben brauchen die
       // Pausendaten noch für die Verfallen-Prüfung des gerade abgelaufenen
       // Zeitraums (z.B. eine Pause mit pauseTo = gestern kann genau die
