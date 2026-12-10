@@ -120,6 +120,27 @@ describe('Dienstplan-Kalender: umgebrochene UID-Zeile', () => {
 })
 
 describe('Dienstplan-Kalender: Vortagsabgleich um Mitternacht', () => {
+  const reportLines = () => vi.mocked(console.log).mock.calls.map(c => String(c[0])).filter(l => l.includes('Vortagsabgleich'))
+
+  it('hält im Log fest, was der Kalender für gestern geliefert hat', async () => {
+    serve(DONE)
+    await midnight()
+    expect(reportLines()).toEqual(['Dienstplan: Vortagsabgleich - Kalender für gestern: 1 erledigt, 0 offen, 0 ohne Angabe; 1 nachgetragen'])
+  })
+
+  it('loggt auch dann, wenn der Kalender den Dienst von gestern als offen führt', async () => {
+    serve(OPEN)
+    await midnight()
+    expect(reportLines()).toEqual(['Dienstplan: Vortagsabgleich - Kalender für gestern: 0 erledigt, 1 offen, 0 ohne Angabe; 0 nachgetragen'])
+    expect(await completions()).toHaveLength(0)
+  })
+
+  it('loggt nichts bei einem Abruf ohne Vortagsabgleich', async () => {
+    serve(DONE)
+    await midnight({})
+    expect(reportLines()).toEqual([])
+  })
+
   it('trägt einen spät in der Quelle gesetzten Haken beim bekannten Dienst von gestern nach', async () => {
     serve(DONE)
     await midnight()

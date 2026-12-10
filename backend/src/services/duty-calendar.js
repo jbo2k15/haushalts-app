@@ -191,11 +191,21 @@ async function applyRemoteDone(task, duty, today) {
 async function reconcileYesterday(allEvents, options, today) {
   const yesterday = addDaysToDateString(today, -1)
   const doneUids = new Set()
+  const seen = { done: 0, open: 0, unknown: 0 }
   for (const event of allEvents) {
     const duty = dutyFromEvent(event, options)
-    if (duty && duty.dueDate === yesterday && duty.done === true && duty.uid) doneUids.add(duty.uid)
+    if (!duty || duty.dueDate !== yesterday) continue
+    seen[duty.done === true ? 'done' : duty.done === false ? 'open' : 'unknown']++
+    if (duty.done === true && duty.uid) doneUids.add(duty.uid)
   }
-  if (doneUids.size === 0) return 0
+  // Einmal pro Nacht festhalten, was die Quelle für gestern geliefert hat -
+  // sonst lässt sich ein nicht nachgetragener Haken nicht aufklären (lag es am
+  // Kalender oder an uns?). Nur Zahlen, keine Titel, Namen oder UIDs.
+  const report = late => console.log(`Dienstplan: Vortagsabgleich - Kalender für gestern: ${seen.done} erledigt, ${seen.open} offen, ${seen.unknown} ohne Angabe; ${late} nachgetragen`)
+  if (doneUids.size === 0) {
+    report(0)
+    return 0
+  }
 
   const tasks = await prisma.task.findMany({
     where: { autoSource: DUTY_SOURCE, dueDate: yesterday, externalUid: { in: [...doneUids] } },
@@ -213,6 +223,7 @@ async function reconcileYesterday(allEvents, options, today) {
     ])
     ticked++
   }
+  report(ticked)
   return ticked
 }
 
