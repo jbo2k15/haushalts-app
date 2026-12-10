@@ -175,7 +175,7 @@ async function applyRemoteDone(task, duty, today) {
 }
 
 // Vortagsabgleich: Ein Haken, der in der Quelle erst nach dem letzten Abruf
-// des Diensttags (21 Uhr) gesetzt wurde, käme sonst nie an - ab Mitternacht
+// des Diensttags (22 Uhr) gesetzt wurde, käme sonst nie an - ab Mitternacht
 // gilt der Dienst als vergangen. Deshalb übernimmt der Abruf um Mitternacht
 // für die Dienste von gestern noch "erledigt". Bewusst eng gefasst:
 //   - nur X-HUHN-ERLEDIGT:TRUE; eine späte Rücknahme (FALSE) bleibt ohne Wirkung
