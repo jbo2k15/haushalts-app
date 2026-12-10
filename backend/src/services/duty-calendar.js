@@ -125,6 +125,17 @@ export function dutyFromEvent(event, { filter = '', label = '' } = {}) {
   return { title, dueDate, minutes, timeOfDay: timeOfDayFor(minutes), uid, done: doneFromEvent(event) }
 }
 
+// Eintrag im Verlauf für einen Haken, der aus dem Abo übernommen wurde. Das
+// Abo nennt nicht, wer in der Quelle abgehakt hat; statt einer Person steht
+// deshalb die Herkunft im Verlauf. Ohne completedBy zählt der Eintrag für
+// niemanden (Dienste sind als einmalige Aufgaben ohnehin aus Statistik,
+// Pokalen und Fairness ausgenommen).
+export const REMOTE_LOG_NAME = 'Dienstplan'
+
+function remoteLogEntry(task, forDate) {
+  return { taskId: task.id, taskTitle: task.title, status: 'completed', userName: REMOTE_LOG_NAME, forDate, taskType: 'once' }
+}
+
 // Übernimmt den Erledigt-Status aus dem Abo für einen Dienst von heute (nur
 // am Diensttag lässt er sich abhaken). Gibt true zurück, wenn sich der Haken
 // geändert hat.
@@ -157,6 +168,7 @@ async function applyRemoteDone(task, duty, today) {
   if (duty.done && !completion) {
     await prisma.$transaction([
       prisma.taskCompletion.create({ data: { taskId: task.id, forDate: task.dueDate } }),
+      prisma.taskLog.create({ data: remoteLogEntry(task, task.dueDate) }),
       prisma.task.update({ where: { id: task.id }, data: { externalSync: 'synced' } }),
     ])
     return true
@@ -209,6 +221,7 @@ async function reconcileYesterday(allEvents, options, today) {
     await prisma.$transaction([
       prisma.taskLog.deleteMany({ where: { taskId: task.id, forDate: yesterday, status: 'expired' } }),
       prisma.taskCompletion.create({ data: { taskId: task.id, forDate: yesterday } }),
+      prisma.taskLog.create({ data: remoteLogEntry(task, yesterday) }),
       prisma.task.update({ where: { id: task.id }, data: { externalSync: 'synced' } }),
     ])
     ticked++
