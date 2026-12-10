@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js'
 import { sendPushToUser } from './push.js'
 import { syncWasteCalendar } from './waste-calendar.js'
 import { syncDutyCalendar } from './duty-calendar.js'
+import { dutyFetchCrons } from './duty-schedule.js'
 import { retryPendingDutyPushes } from './duty-done.js'
 import { sendDutyReminders } from './duty-reminder.js'
 import { checkWeatherDependentTasks } from './weather.js'
@@ -610,12 +611,20 @@ export function startScheduler() {
     } catch (err) {
       console.error('[Scheduler] Fehler bei syncWasteCalendar (tagsueber):', err.message)
     }
-    try {
-      await syncDutyCalendar()
-    } catch (err) {
-      console.error('[Scheduler] Fehler bei syncDutyCalendar (tagsueber):', err.message)
-    }
   }, { timezone: 'Europe/Berlin' })
+
+  // Dienstplan-Kalender: 6 Uhr und tagsueber im Raster aus duty-schedule.js
+  // (Standard alle 15 Minuten von 7 bis 22 Uhr). Der Abruf um Mitternacht
+  // laeuft oben im Nacht-Batch, nur er gleicht den Vortag ab.
+  for (const expression of dutyFetchCrons()) {
+    cron.schedule(expression, async () => {
+      try {
+        await syncDutyCalendar()
+      } catch (err) {
+        console.error('[Scheduler] Fehler bei syncDutyCalendar (tagsueber):', err.message)
+      }
+    }, { timezone: 'Europe/Berlin' })
+  }
 
   syncWasteCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Kalender-Sync:', err))
   syncDutyCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Dienstplan-Sync:', err.message))
