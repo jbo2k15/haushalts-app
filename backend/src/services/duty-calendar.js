@@ -125,6 +125,17 @@ export function dutyFromEvent(event, { filter = '', label = '' } = {}) {
   return { title, dueDate, minutes, timeOfDay: timeOfDayFor(minutes), uid, done: doneFromEvent(event) }
 }
 
+// Eintrag im Verlauf für einen Haken, der aus dem Abo übernommen wurde. Das
+// Abo nennt nicht, wer in der Quelle abgehakt hat; statt einer Person steht
+// deshalb die Herkunft im Verlauf. Ohne completedBy zählt der Eintrag für
+// niemanden (Dienste sind als einmalige Aufgaben ohnehin aus Statistik,
+// Pokalen und Fairness ausgenommen).
+export const REMOTE_LOG_NAME = 'Dienstplan'
+
+function remoteLogEntry(task, forDate) {
+  return { taskId: task.id, taskTitle: task.title, status: 'completed', userName: REMOTE_LOG_NAME, forDate, taskType: 'once' }
+}
+
 // Übernimmt den Erledigt-Status aus dem Abo für einen Dienst von heute (nur
 // am Diensttag lässt er sich abhaken). Gibt true zurück, wenn sich der Haken
 // geändert hat.
@@ -157,6 +168,7 @@ async function applyRemoteDone(task, duty, today) {
   if (duty.done && !completion) {
     await prisma.$transaction([
       prisma.taskCompletion.create({ data: { taskId: task.id, forDate: task.dueDate } }),
+      prisma.taskLog.create({ data: remoteLogEntry(task, task.dueDate) }),
       prisma.task.update({ where: { id: task.id }, data: { externalSync: 'synced' } }),
     ])
     return true
@@ -191,11 +203,21 @@ async function applyRemoteDone(task, duty, today) {
 async function reconcileYesterday(allEvents, options, today) {
   const yesterday = addDaysToDateString(today, -1)
   const doneUids = new Set()
+  const seen = { done: 0, open: 0, unknown: 0 }
   for (const event of allEvents) {
     const duty = dutyFromEvent(event, options)
-    if (duty && duty.dueDate === yesterday && duty.done === true && duty.uid) doneUids.add(duty.uid)
+    if (!duty || duty.dueDate !== yesterday) continue
+    seen[duty.done === true ? 'done' : duty.done === false ? 'open' : 'unknown']++
+    if (duty.done === true && duty.uid) doneUids.add(duty.uid)
   }
-  if (doneUids.size === 0) return 0
+  // Einmal pro Nacht festhalten, was die Quelle für gestern geliefert hat -
+  // sonst lässt sich ein nicht nachgetragener Haken nicht aufklären (lag es am
+  // Kalender oder an uns?). Nur Zahlen, keine Titel, Namen oder UIDs.
+  const report = late => console.log(`Dienstplan: Vortagsabgleich - Kalender für gestern: ${seen.done} erledigt, ${seen.open} offen, ${seen.unknown} ohne Angabe; ${late} nachgetragen`)
+  if (doneUids.size === 0) {
+    report(0)
+    return 0
+  }
 
   const tasks = await prisma.task.findMany({
     where: { autoSource: DUTY_SOURCE, dueDate: yesterday, externalUid: { in: [...doneUids] } },
@@ -209,10 +231,12 @@ async function reconcileYesterday(allEvents, options, today) {
     await prisma.$transaction([
       prisma.taskLog.deleteMany({ where: { taskId: task.id, forDate: yesterday, status: 'expired' } }),
       prisma.taskCompletion.create({ data: { taskId: task.id, forDate: yesterday } }),
+      prisma.taskLog.create({ data: remoteLogEntry(task, yesterday) }),
       prisma.task.update({ where: { id: task.id }, data: { externalSync: 'synced' } }),
     ])
     ticked++
   }
+  report(ticked)
   return ticked
 }
 
