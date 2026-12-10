@@ -313,11 +313,15 @@ describe('Dienstplan: Erledigt-Status aus dem Abo', () => {
     await syncDutyCalendar()
     expect(await isTicked()).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
+    // Im Verlauf steht der Haken mit seiner Herkunft, ohne Person
+    const logs = () => prisma.taskLog.findMany({ where: { taskTitle: 'Hühner: Futter runterlassen' } })
+    expect(await logs()).toMatchObject([{ status: 'completed', userName: 'Dienstplan', completedBy: null, taskType: 'once', forDate: DAY }])
 
     // In der Quelle wieder entfernt: hier auch
     feedMock.mockResolvedValue(feed({ 'X-HUHN-ERLEDIGT': 'false' }))
     await syncDutyCalendar()
     expect(await isTicked()).toBe(false)
+    expect(await logs()).toEqual([]) // Eintrag verschwindet mit dem Haken
   })
 
   it('entfernt keinen Haken, der die Quelle nie erreicht hat', async () => {
