@@ -552,9 +552,10 @@ export function startScheduler() {
       ['cleanupOldWasteTasks', cleanupOldWasteTasks],
       ['updateTrophyCache', updateTrophyCache],
       ['syncWasteCalendar', syncWasteCalendar],
-      // Nur dieser Abruf gleicht auch die Dienste von gestern ab (spät in der
+      // Dieser Abruf gleicht auch die Dienste von gestern ab (spät in der
       // Quelle gesetzte Haken, siehe duty-calendar.js). Muss nach expireOnce
-      // laufen: der Abgleich räumt dessen Verfallen-Eintrag wieder weg.
+      // laufen: der Abgleich räumt dessen Verfallen-Eintrag wieder weg. Der
+      // Abruf um 6 Uhr wiederholt den Abgleich (siehe unten).
       ['syncDutyCalendar', () => syncDutyCalendar({ reconcileYesterday: true })],
       // Zuletzt: expireWeeklyTasks/expireMonthlyTasks oben brauchen die
       // Pausendaten noch für die Verfallen-Prüfung des gerade abgelaufenen
@@ -604,18 +605,25 @@ export function startScheduler() {
   // Der 21-Uhr-Slot faengt auch abendliche Ausfaelle noch am selben Tag ab. So
   // wird ein transienter Ausfall aufgeholt, sobald der Feed wieder antwortet
   // (syncWasteCalendar ist idempotent).
-  cron.schedule('0 6,12,18,21 * * *', async () => {
+  //
+  // Dienstplan: Der Abruf um 6 Uhr gleicht die Dienste von gestern ein zweites
+  // Mal ab. Der Kalender der Quelle kann bis zu 15 Minuten alt sein; ein kurz
+  // vor Mitternacht dort gesetzter Haken fehlt dann im Abruf um 0 Uhr noch.
+  // Kein zusaetzlicher Abruf, der Abgleich ueberspringt schon gesetzte Haken.
+  const daytimeSync = async ({ reconcileYesterday = false } = {}) => {
     try {
       await syncWasteCalendar()
     } catch (err) {
       console.error('[Scheduler] Fehler bei syncWasteCalendar (tagsueber):', err.message)
     }
     try {
-      await syncDutyCalendar()
+      await syncDutyCalendar({ reconcileYesterday })
     } catch (err) {
       console.error('[Scheduler] Fehler bei syncDutyCalendar (tagsueber):', err.message)
     }
-  }, { timezone: 'Europe/Berlin' })
+  }
+  cron.schedule('0 6 * * *', () => daytimeSync({ reconcileYesterday: true }), { timezone: 'Europe/Berlin' })
+  cron.schedule('0 12,18,21 * * *', () => daytimeSync(), { timezone: 'Europe/Berlin' })
 
   syncWasteCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Kalender-Sync:', err))
   syncDutyCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Dienstplan-Sync:', err.message))
