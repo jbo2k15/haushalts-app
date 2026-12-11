@@ -7,7 +7,7 @@
 #
 # Exit-Code: 0 = alles ok, 1 = mindestens eine Warnung, 2 = mindestens ein Fehler.
 #
-# Wöchentlich per Cron (als root, neben Backup/Trivy):
+# Wöchentlich per Cron (als root, neben dem Backup):
 #   30 5 * * 1 bash /opt/haushalts-app/scripts/host-check.sh --quiet >> /var/log/haushalts-host-check.log 2>&1
 #
 # Auf dem Proxmox-HOST (nicht im Container) dieselbe Datei mit HOST_ROLE=proxmox
@@ -21,8 +21,6 @@ set -uo pipefail
 HOST_ROLE="${HOST_ROLE:-app}"                      # app | proxmox
 BACKUP_DIR="${BACKUP_DIR:-/opt/backups/haushalts-app}"
 BACKUP_MAX_AGE_H="${BACKUP_MAX_AGE_H:-30}"         # nächtliches Backup → max. 30 h alt
-TRIVY_LOG="${TRIVY_LOG:-/var/log/trivy-haushalts.log}"
-TRIVY_MAX_AGE_D="${TRIVY_MAX_AGE_D:-8}"
 DISK_WARN_PCT="${DISK_WARN_PCT:-80}"
 DISK_FAIL_PCT="${DISK_FAIL_PCT:-92}"
 MAX_UPTIME_D="${MAX_UPTIME_D:-60}"                 # länger ohne Neustart = Kernel-Patches nicht aktiv
@@ -273,16 +271,6 @@ if [ -d "$BACKUP_DIR" ]; then
   info "Hinweis: Dieser Check sieht nur die lokale Kopie. Die Auslagerung an den zweiten Ort prüft er nicht."
 else
   fail "Backup-Verzeichnis $BACKUP_DIR existiert nicht."
-fi
-
-# ── 9. Trivy ─────────────────────────────────────────────────────────────────
-section "Trivy"
-if [ -f "$TRIVY_LOG" ]; then
-  AGE_D=$(( ($(date +%s) - $(stat -c '%Y' "$TRIVY_LOG")) / 86400 ))
-  if [ "$AGE_D" -gt "$TRIVY_MAX_AGE_D" ]; then warn "Trivy-Log ist $AGE_D Tage alt — läuft der wöchentliche Scan noch?"
-  else ok "Trivy-Log ist $AGE_D Tage alt."; fi
-else
-  info "Kein Trivy-Log unter $TRIVY_LOG (läuft der Scan nur noch als GitHub-Workflow, ist das in Ordnung)."
 fi
 
 fi # Ende: nur App-Container
