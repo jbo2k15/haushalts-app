@@ -2,13 +2,13 @@ import prisma from '../lib/prisma.js'
 import { addDaysToDateString } from '../lib/dates.js'
 import { getDutyFeedStatus } from './duty-feed.js'
 import { dutyDoneConfig, dutyPushTiming } from './duty-done.js'
+import { minutesUntilNextDutyFetch } from './duty-schedule.js'
 
 // Meldestatus des Dienstplan-Kalenders für den Admin-Bereich: Ergebnis des
 // letzten Kalenderabrufs und je Dienst, ob sein Haken bei der Quelle
 // angekommen ist. Enthält weder den Kalender-Link noch den Schlüssel.
 
 const TZ = 'Europe/Berlin'
-const FETCH_HOURS = [0, 6, 12, 18, 21] // wie in scheduler.js
 
 function berlinNow() {
   const parts = Object.fromEntries(
@@ -20,8 +20,7 @@ function berlinNow() {
 
 function nextFetchAt() {
   const { hour, minute } = berlinNow()
-  const next = FETCH_HOURS.find(h => h > hour) ?? FETCH_HOURS[0] + 24
-  const ms = ((next - hour) * 60 - minute) * 60000
+  const ms = minutesUntilNextDutyFetch(hour, minute) * 60000
   const at = new Date(Date.now() + ms)
   at.setSeconds(0, 0)
   return at.toISOString()
