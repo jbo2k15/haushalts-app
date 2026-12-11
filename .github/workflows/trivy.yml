@@ -1,7 +1,7 @@
 name: Trivy
 
-# Container-CVEs der GEBAUTEN Produktions-Images nach GitHub Code Scanning
-# hochladen, damit der woechentliche Security-Scan sie automatisch abfragen kann
+# Container-CVEs der GEBAUTEN Produktions-Images und Fehlkonfigurationen in
+# Dockerfiles/Compose nach GitHub Code Scanning hochladen, damit der woechentliche Security-Scan sie automatisch abfragen kann
 # (gh api .../code-scanning/alerts, tool = Trivy) statt nur an das Log auf dem
 # Host zu erinnern. Code-Scanning-Alerts sind auch bei oeffentlichem Repo nur
 # fuer Personen mit Schreibrecht sichtbar.
@@ -64,3 +64,20 @@ jobs:
         with:
           sarif_file: trivy-frontend.sarif
           category: trivy-frontend
+
+      # Fehlkonfigurationen in Dockerfiles und docker-compose.yml. Lief frueher
+      # nur als Cron-Skript im Container und schrieb in ein Log, das niemand
+      # auswertete. Gescannt wird der Checkout (derselbe Stand wie auf dem Host,
+      # ohne .env und node_modules). Eigener Schritt nach den Image-Uploads:
+      # scheitert er, sind die CVE-Ergebnisse trotzdem schon hochgeladen.
+      - name: Konfiguration scannen
+        run: |
+          set -euo pipefail
+          trivy config --quiet --severity HIGH,CRITICAL \
+            --ignorefile .trivyignore \
+            --format sarif --output trivy-config.sarif .
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
