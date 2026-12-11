@@ -83,7 +83,7 @@ describe('GET /api/duty/status', () => {
     expect(res.status).toBe(200)
     expect(res.body.configured).toBe(true)
     expect(res.body.reportingEnabled).toBe(true)
-    expect(res.body.feed.nextFetchAt).toBe(`${TODAY}T11:00:00.000Z`) // 12 Uhr Berlin
+    expect(res.body.feed.nextFetchAt).toBe(`${TODAY}T09:45:00.000Z`) // 10:45 Uhr Berlin, Raster 15 Minuten
     expect(res.body.feed.lastFetch).toBeNull()
     const states = Object.fromEntries(res.body.tasks.map(t => [t.id, t]))
     expect(states[open.id]).toMatchObject({ state: 'open', completed: false })

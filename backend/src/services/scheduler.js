@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js'
 import { sendPushToUser } from './push.js'
 import { syncWasteCalendar } from './waste-calendar.js'
 import { syncDutyCalendar } from './duty-calendar.js'
+import { dutyFetchCrons, DUTY_MORNING_CRON } from './duty-schedule.js'
 import { retryPendingDutyPushes } from './duty-done.js'
 import { sendDutyReminders } from './duty-reminder.js'
 import { checkWeatherDependentTasks } from './weather.js'
@@ -605,25 +606,32 @@ export function startScheduler() {
   // Der 21-Uhr-Slot faengt auch abendliche Ausfaelle noch am selben Tag ab. So
   // wird ein transienter Ausfall aufgeholt, sobald der Feed wieder antwortet
   // (syncWasteCalendar ist idempotent).
-  //
-  // Dienstplan: Der Abruf um 6 Uhr gleicht die Dienste von gestern ein zweites
-  // Mal ab. Der Kalender der Quelle kann bis zu 15 Minuten alt sein; ein kurz
-  // vor Mitternacht dort gesetzter Haken fehlt dann im Abruf um 0 Uhr noch.
-  // Kein zusaetzlicher Abruf, der Abgleich ueberspringt schon gesetzte Haken.
-  const daytimeSync = async ({ reconcileYesterday = false } = {}) => {
+  cron.schedule('0 6,12,18,21 * * *', async () => {
     try {
       await syncWasteCalendar()
     } catch (err) {
       console.error('[Scheduler] Fehler bei syncWasteCalendar (tagsueber):', err.message)
     }
-    try {
-      await syncDutyCalendar({ reconcileYesterday })
-    } catch (err) {
-      console.error('[Scheduler] Fehler bei syncDutyCalendar (tagsueber):', err.message)
-    }
+  }, { timezone: 'Europe/Berlin' })
+
+  // Dienstplan-Kalender: 6 Uhr und tagsueber im Raster aus duty-schedule.js
+  // (Standard alle 15 Minuten von 7 bis 22 Uhr). Der Abruf um Mitternacht
+  // laeuft oben im Nacht-Batch und gleicht den Vortag ab.
+  //
+  // Der Abruf um 6 Uhr gleicht die Dienste von gestern ein zweites Mal ab. Der
+  // Kalender der Quelle kann bis zu 15 Minuten alt sein; ein kurz vor
+  // Mitternacht dort gesetzter Haken fehlt dann im Abruf um 0 Uhr noch. Kein
+  // zusaetzlicher Abruf, der Abgleich ueberspringt schon gesetzte Haken.
+  for (const expression of dutyFetchCrons()) {
+    const reconcileYesterday = expression === DUTY_MORNING_CRON
+    cron.schedule(expression, async () => {
+      try {
+        await syncDutyCalendar({ reconcileYesterday })
+      } catch (err) {
+        console.error('[Scheduler] Fehler bei syncDutyCalendar (tagsueber):', err.message)
+      }
+    }, { timezone: 'Europe/Berlin' })
   }
-  cron.schedule('0 6 * * *', () => daytimeSync({ reconcileYesterday: true }), { timezone: 'Europe/Berlin' })
-  cron.schedule('0 12,18,21 * * *', () => daytimeSync(), { timezone: 'Europe/Berlin' })
 
   syncWasteCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Kalender-Sync:', err))
   syncDutyCalendar().catch(err => console.error('[Scheduler] Fehler bei initialem Dienstplan-Sync:', err.message))
