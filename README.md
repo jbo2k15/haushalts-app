@@ -179,7 +179,7 @@ Skripte in der crontab immer mit `bash …` aufrufen: Ein direkter Aufruf hängt
 
 ## Host-Check
 
-`scripts/host-check.sh` prüft den Server rein lesend: ausstehende (Sicherheits-)Updates und automatische Updates, ausstehender Neustart, unerwartet lauschende Ports, SSH-Einstellungen, Plattenplatz, Zustand und Härtung der Container, Tunnel- und Runner-Dienst, Rechte der `.env`, Alter und Lesbarkeit des letzten Backups, Alter des Trivy-Logs. Exit-Code 0 = ok, 1 = Warnungen, 2 = Fehler.
+`scripts/host-check.sh` prüft den Server rein lesend: ausstehende (Sicherheits-)Updates und automatische Updates, ausstehender Neustart, unerwartet lauschende Ports, SSH-Einstellungen, Plattenplatz, Zustand und Härtung der Container, Tunnel- und Runner-Dienst, Rechte der `.env`, Alter und Lesbarkeit des letzten Backups. Exit-Code 0 = ok, 1 = Warnungen, 2 = Fehler.
 
 ```bash
 # Im App-Container (LXC)
@@ -194,7 +194,7 @@ HOST_ROLE=proxmox bash host-check.sh
 
 ## Container-CVEs (Trivy)
 
-Der Workflow `.github/workflows/trivy.yml` scannt montags auf dem self-hosted Runner die gebauten Images mit Trivy (HIGH/CRITICAL, `.trivyignore` wird beachtet) und lädt die Ergebnisse nach GitHub Code Scanning hoch (Security → Code scanning, Tool „Trivy“). Manuell: `gh workflow run trivy.yml`. Behoben werden Funde in der Regel durch einen Rebuild (`deploy`).
+Der Workflow `.github/workflows/trivy.yml` scannt montags auf dem self-hosted Runner die gebauten Images und die Konfiguration (Dockerfiles, `docker-compose.yml`) mit Trivy (HIGH/CRITICAL, `.trivyignore` wird beachtet) und lädt die Ergebnisse nach GitHub Code Scanning hoch (Security → Code scanning, Tool „Trivy“). Manuell: `gh workflow run trivy.yml`. Funde in den Images werden in der Regel durch einen Rebuild (`deploy`) behoben. Ein zusätzliches Cron-Skript für Trivy auf dem Server ist nicht nötig.
 
 ---
 
