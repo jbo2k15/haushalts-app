@@ -119,7 +119,7 @@ describe('Dienstplan-Kalender: umgebrochene UID-Zeile', () => {
   })
 })
 
-describe('Dienstplan-Kalender: Vortagsabgleich um Mitternacht', () => {
+describe('Dienstplan-Kalender: Vortagsabgleich um 0 und 6 Uhr', () => {
   const reportLines = () => vi.mocked(console.log).mock.calls.map(c => String(c[0])).filter(l => l.includes('Vortagsabgleich'))
 
   it('hält im Log fest, was der Kalender für gestern geliefert hat', async () => {
@@ -193,10 +193,33 @@ describe('Dienstplan-Kalender: Vortagsabgleich um Mitternacht', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('gleicht den Vortag nur beim Abruf um Mitternacht ab, nicht bei späteren Abrufen oder nach einem Neustart', async () => {
+  it('trägt um 6 Uhr nach, was der Kalender um Mitternacht noch als offen geliefert hat', async () => {
+    // Haken kurz vor Mitternacht gesetzt, der Kalender der Quelle war um 0 Uhr noch alt
+    serve(OPEN)
+    await midnight()
+    expect(await completions()).toHaveLength(0)
+    expect(await expiredLogs()).toBe(1)
+
+    serve(DONE)
+    vi.setSystemTime(new Date('2026-12-11T05:00:00Z')) // 06:00 Uhr
+    await syncDutyCalendar({ reconcileYesterday: true })
+
+    const task = await dutyTask()
+    expect(task).toMatchObject({ dueDate: DAY, isActive: false, externalSync: 'synced' })
+    expect(await completions()).toMatchObject([{ taskId: task.id, forDate: DAY, completedBy: null }])
+    expect(await expiredLogs()).toBe(0)
+    expect(await prisma.task.count()).toBe(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reportLines()).toEqual([
+      'Dienstplan: Vortagsabgleich - Kalender für gestern: 0 erledigt, 1 offen, 0 ohne Angabe; 0 nachgetragen',
+      'Dienstplan: Vortagsabgleich - Kalender für gestern: 1 erledigt, 0 offen, 0 ohne Angabe; 1 nachgetragen',
+    ])
+  })
+
+  it('gleicht den Vortag nur bei den Abrufen um 0 und 6 Uhr ab, nicht bei späteren Abrufen oder nach einem Neustart', async () => {
     serve(DONE)
     await midnight({}) // Abruf ohne Vortagsabgleich
-    vi.setSystemTime(new Date('2026-12-11T05:00:00Z')) // 06:00 Uhr
+    vi.setSystemTime(new Date('2026-12-11T11:00:00Z')) // 12:00 Uhr
     await syncDutyCalendar()
 
     expect(await completions()).toHaveLength(0)
