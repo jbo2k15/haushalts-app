@@ -176,6 +176,22 @@ bash scripts/backup.sh
 ls -lh /opt/backups/haushalts-app/
 ```
 
+Die Zeiten in der crontab gelten in der Zeitzone des Servers; steht er auf UTC, laufen die Jobs eine bzw. zwei Stunden später als nach Ortszeit.
+
+Damit die Logs nicht unbegrenzt wachsen (das Monitor-Log bekommt alle 5 Minuten eine Zeile), eine logrotate-Regel anlegen, z. B. `/etc/logrotate.d/haushalts-app`:
+
+```
+/var/log/haushalts-backup.log /var/log/haushalts-monitor.log /var/log/haushalts-host-check.log {
+    weekly
+    rotate 4
+    compress
+    missingok
+    notifempty
+}
+```
+
+Prüfen ohne etwas zu ändern: `logrotate -d /etc/logrotate.d/haushalts-app`. Kein Skript wertet sein eigenes Log aus, die Rotation ist also gefahrlos.
+
 Skripte in der crontab immer mit `bash …` aufrufen: Ein direkter Aufruf hängt am Ausführungsrecht der Datei, und das kann ein `git pull`/`git reset` auf dem Server zurücksetzen. Dann scheitert der Cron still mit „Permission denied“ (so geschehen bis 2026-11-30: nächtliche Backups und Monitor liefen nie). Der Host-Check meldet ein zu altes Backup.
 
 ## Host-Check
