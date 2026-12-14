@@ -27,8 +27,8 @@ const ENV_KEYS = ['DUTY_ICAL_URL', 'DUTY_ICAL_LABEL', 'DUTY_ICAL_FILTER', 'DUTY_
 const ORIGINAL = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
 
 const DAY = '2026-12-10'
-const UID = `${'0123456789abcdef'.repeat(4)}@bohl.it`
-const OTHER_UID = `${'fedcba9876543210'.repeat(4)}@bohl.it`
+const UID = `${'0123456789abcdef'.repeat(4)}@ab.test`
+const OTHER_UID = `${'fedcba9876543210'.repeat(4)}@ab.test`
 
 // Ein Kalender mit genau einem Termin (17:00 Uhr Berliner Zeit am 10.12.).
 // Die UID-Zeile ist 76 Byte lang und wird wie im echten Abo nach 75 Byte
@@ -105,7 +105,7 @@ afterEach(() => {
 describe('Dienstplan-Kalender: umgebrochene UID-Zeile', () => {
   it('setzt die bei 75 Byte gefaltete UID wieder vollständig zusammen', () => {
     const text = calendar(DONE)
-    expect(text).toContain('@bohl.i\r\n t\r\n')
+    expect(text).toContain('@ab.tes\r\n t\r\n')
 
     const events = Object.values(ical.sync.parseICS(text)).filter(e => e.type === 'VEVENT')
     expect(events).toHaveLength(1)
