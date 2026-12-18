@@ -3,7 +3,7 @@ import prisma from '../lib/prisma.js'
 import { sendPushToUser } from './push.js'
 import { syncWasteCalendar } from './waste-calendar.js'
 import { syncDutyCalendar } from './duty-calendar.js'
-import { dutyFetchCrons, DUTY_MORNING_CRON } from './duty-schedule.js'
+import { dutyFetchCrons, DUTY_MORNING_CRON, isDutyFetchMinute } from './duty-schedule.js'
 import { retryPendingDutyPushes } from './duty-done.js'
 import { sendDutyReminders } from './duty-reminder.js'
 import { checkWeatherDependentTasks } from './weather.js'
@@ -581,8 +581,12 @@ export function startScheduler() {
       console.error('[Scheduler] Fehler bei checkWeatherDependentTasks:', err.message)
     }
     // Dienstplan: nicht zugestellte Erledigt-Meldungen nachholen (duty-done.js).
+    // Läuft zur selben Minute ein Kalenderabruf, holt der sie nach dem
+    // Abgleich nach (duty-calendar.js) - hier dann nicht.
     try {
-      await retryPendingDutyPushes()
+      if (!(String(process.env.DUTY_ICAL_URL || '').startsWith('https://') && isDutyFetchMinute())) {
+        await retryPendingDutyPushes()
+      }
     } catch (err) {
       console.error('[Scheduler] Fehler bei retryPendingDutyPushes:', err.message)
     }

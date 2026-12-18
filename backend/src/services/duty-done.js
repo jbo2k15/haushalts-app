@@ -12,9 +12,14 @@ import { sendPushToAdmins } from './push.js'
 //                  aus dem Kalender-Link (DUTY_ICAL_URL, Parameter "key" oder
 //                  "token") verwendet - es ist derselbe.
 //
-// Vertrag: POST { key, uid, erledigt } - idempotent. 200 = Zustand bestätigt,
-// 404 = unbekannter Termin oder keine Berechtigung (endgültig), alles andere
-// (503, Netzwerk) = später erneut versuchen.
+// Vertrag: POST { key, uid, erledigt } - idempotent. 200 = Zustand bestätigt
+// (auch wenn er schon bestand), 404 = unbekannter Termin oder keine
+// Berechtigung (endgültig), 400/405/413/415 = Anfrage passt nicht zur
+// Schnittstelle (endgültig - eine unveränderte Wiederholung hilft nicht,
+// Konfiguration oder Format prüfen), alles andere (503, Netzwerk) = später
+// erneut versuchen. Ein 503 sagt nichts darüber, ob der Haken angekommen ist:
+// Vor jeder Wiederholung gleicht der Kalenderabruf den Stand ab
+// (duty-calendar.js); gesendet wird immer der aktuelle eigene Stand.
 //
 // Der Haken in der Haushalts-App hängt nie an dieser Meldung: Sie läuft
 // nebenher, und was nicht ankommt, bleibt als "pending" vorgemerkt und wird
@@ -80,6 +85,15 @@ const RETRY_MAX_MS = 4 * 60 * 60 * 1000
 // nächste Lauf den Zeitpunkt um Millisekunden verfehlen.
 const RETRY_SLACK_MS = 60 * 1000
 const DEFAULT_PAUSE_MS = 60 * 60 * 1000
+
+// Antworten, bei denen die Quelle die Meldung endgültig ablehnt. Text fürs Log.
+const FINAL_STATUS = new Map([
+  [400, 'ungültige Anfrage'],
+  [404, 'Termin unbekannt oder Schlüssel ohne Berechtigung'],
+  [405, 'Methode nicht erlaubt'],
+  [413, 'Anfrage zu groß'],
+  [415, 'Medientyp nicht unterstützt'],
+])
 
 const backoff = new Map() // taskId -> { failures, nextAt }
 let pausedUntil = 0
@@ -245,10 +259,11 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
     console.log(`Dienstplan: ${what} bestätigt (HTTP 200, ${ms} ms)`)
     return 'ok'
   }
-  if (status === 404) {
+  if (FINAL_STATUS.has(status)) {
     backoff.delete(taskId)
-    console.error(`Dienstplan: ${what} abgelehnt (HTTP 404: Termin unbekannt oder Schlüssel ohne Berechtigung)${detail}`)
-    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: '404', externalRequestId: requestIdOf(res) } })
+    const hint = status === 404 ? '' : ' - wird nicht automatisch wiederholt, Konfiguration oder Format prüfen'
+    console.error(`Dienstplan: ${what} abgelehnt (HTTP ${status}: ${FINAL_STATUS.get(status)})${hint}${detail}`)
+    await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: String(status), externalRequestId: requestIdOf(res) } })
     if (!task.externalAlertedAt) {
       await alertAdmins(task, `Die Meldung für den Dienst „${task.title}“ (${dateText(task.dueDate)}) wurde vom Dienstplan abgelehnt. Details im Admin-Bereich unter Aufgaben.`)
     }

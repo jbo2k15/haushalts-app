@@ -244,6 +244,28 @@ describe('Dienstplan-Kalender: Vortagsabgleich um 0 und 6 Uhr', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ uid: UID, erledigt: false })
   })
 
+  it('wertet eine hängende Meldung von gestern als angekommen, wenn der Kalender denselben Stand zeigt', async () => {
+    // Kurz vor Mitternacht hier abgehakt, Meldung wegen 503 noch nicht bestätigt
+    const task = await dutyTask()
+    await prisma.taskCompletion.create({ data: { taskId: task.id, forDate: DAY } })
+    await prisma.task.update({ where: { id: task.id }, data: { externalSync: 'pending', externalPendingSince: new Date(`${DAY}T22:55:00Z`), externalError: '503' } })
+
+    // Kalender zeigt "offen": Meldung bleibt vorgemerkt und wird wiederholt
+    vi.setSystemTime(new Date('2026-12-11T07:00:00Z'))
+    serve(OPEN)
+    await syncDutyCalendar()
+    expect((await dutyTask()).externalSync).toBe('pending')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Kalender zeigt "erledigt": nichts mehr zu melden, der Haken bleibt
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'))
+    serve(DONE)
+    await syncDutyCalendar()
+    expect(await dutyTask()).toMatchObject({ externalSync: 'synced', externalError: null, externalPendingSince: null })
+    expect(await completions()).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('fasst einen Dienst nicht an, dessen Meldung abgelehnt oder eben erst bestätigt wurde', async () => {
     const task = await dutyTask()
     await prisma.task.update({ where: { id: task.id }, data: { externalSync: 'rejected' } })

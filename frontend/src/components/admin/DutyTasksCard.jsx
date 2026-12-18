@@ -152,7 +152,9 @@ export default function DutyTasksCard({ dutyTasks, onDelete }) {
               <div className="mt-2">
                 <p className="text-xs text-ink-muted">
                   {info.state === 'rejected'
-                    ? 'Der Dienstplan kennt den Termin oder den Schlüssel nicht (404).'
+                    ? (!info.error || info.error === '404'
+                      ? 'Der Dienstplan kennt den Termin oder den Schlüssel nicht (404).'
+                      : `Der Dienstplan lehnt die Meldung ab (${info.error}). Sie wird nicht automatisch wiederholt; Adresse und Einrichtung der Rückmeldung prüfen.`)
                     : info.attemptAt
                       ? `Letzter Versuch ${when(info.attemptAt)}: Dienstplan ${errorText(info.error) ?? 'hat nicht bestätigt'}.`
                       : 'Die Meldung wurde noch nicht gesendet.'}

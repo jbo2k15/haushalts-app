@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import cron from 'node-cron'
-import { dutyFetchMinutes, dutyFetchSlots, dutyFetchCrons, minutesUntilNextDutyFetch, DUTY_MORNING_CRON } from '../../src/services/duty-schedule.js'
+import { dutyFetchMinutes, dutyFetchSlots, dutyFetchCrons, minutesUntilNextDutyFetch, isDutyFetchMinute, DUTY_MORNING_CRON } from '../../src/services/duty-schedule.js'
 
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
@@ -89,5 +89,21 @@ describe('DUTY_MORNING_CRON', () => {
     for (const step of [15, 30, 60]) {
       expect(dutyFetchCrons(step).filter(e => e === DUTY_MORNING_CRON)).toHaveLength(1)
     }
+  })
+})
+
+describe('isDutyFetchMinute', () => {
+  it('erkennt die Abrufminuten in Berliner Zeit, auch über die Zeitumstellung', () => {
+    expect(isDutyFetchMinute(new Date('2026-12-18T09:15:20Z'))).toBe(true) // 10:15 MEZ
+    expect(isDutyFetchMinute(new Date('2026-12-18T09:20:00Z'))).toBe(false)
+    expect(isDutyFetchMinute(new Date('2026-12-17T23:00:00Z'))).toBe(true) // 0:00
+    expect(isDutyFetchMinute(new Date('2026-12-18T02:00:00Z'))).toBe(false) // 3:00, nachts kein Abruf
+    expect(isDutyFetchMinute(new Date('2026-07-01T20:00:00Z'))).toBe(true) // 22:00 MESZ
+    expect(isDutyFetchMinute(new Date('2026-07-01T20:15:00Z'))).toBe(false) // 22:15
+  })
+
+  it('folgt dem eingestellten Raster', () => {
+    expect(isDutyFetchMinute(new Date('2026-12-18T09:15:00Z'), 30)).toBe(false)
+    expect(isDutyFetchMinute(new Date('2026-12-18T09:30:00Z'), 30)).toBe(true)
   })
 })

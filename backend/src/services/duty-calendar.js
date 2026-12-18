@@ -244,6 +244,35 @@ async function reconcileYesterday(allEvents, options, today) {
   return ticked
 }
 
+// Ausstehende eigene Meldungen für Dienste von gestern (kurz vor Mitternacht
+// abgehakt, Quelle gerade nicht erreichbar): Zeigt der Kalender schon genau
+// den Stand, den wir melden wollten, gilt die Meldung als angekommen - wie
+// bei den Diensten von heute (applyRemoteDone). Läuft bei jedem Abruf, ändert
+// keinen Haken, sondern nur den Meldestatus. Ohne Angabe im Kalender bleibt
+// die Meldung vorgemerkt.
+async function settlePendingYesterday(allEvents, options, today) {
+  const yesterday = addDaysToDateString(today, -1)
+  const pending = await prisma.task.findMany({
+    where: { autoSource: DUTY_SOURCE, dueDate: yesterday, externalSync: 'pending', externalUid: { not: null } },
+  })
+  if (pending.length === 0) return
+  const remote = new Map()
+  for (const event of allEvents) {
+    const duty = dutyFromEvent(event, options)
+    if (duty?.dueDate === yesterday && duty.uid && duty.done != null) remote.set(duty.uid, duty.done)
+  }
+  for (const task of pending) {
+    if (!remote.has(task.externalUid)) continue
+    const done = !!(await prisma.taskCompletion.findFirst({ where: { taskId: task.id, forDate: yesterday }, select: { id: true } }))
+    if (remote.get(task.externalUid) !== done) continue
+    await prisma.task.update({
+      where: { id: task.id },
+      data: { externalSync: 'synced', externalPushedAt: null, externalError: null, externalRequestId: null, externalPendingSince: null, externalAlertedAt: null },
+    })
+    console.log(`Dienstplan: Rückmeldung "${task.title}" (${task.dueDate}, erledigt=${done}) nicht mehr nötig - der Kalender zeigt diesen Stand bereits`)
+  }
+}
+
 // reconcileYesterday: nur die Abrufe um 0 und 6 Uhr setzen das (scheduler.js).
 export async function syncDutyCalendar({ reconcileYesterday: withYesterday = false } = {}) {
   const url = process.env.DUTY_ICAL_URL
@@ -257,14 +286,23 @@ export async function syncDutyCalendar({ reconcileYesterday: withYesterday = fal
     label: (process.env.DUTY_ICAL_LABEL || '').trim(),
   }
 
-  // Liegengebliebene Rückmeldungen zuerst nachholen, damit der Abgleich unten
-  // nicht mit einem veralteten Stand der Quelle arbeitet.
+  // Liegengebliebene Rückmeldungen erst nach dem Abgleich nachholen: Zeigt der
+  // Kalender den gemeldeten Stand schon (die Quelle kann ihn trotz 503 gesetzt
+  // haben), gilt die Meldung als angekommen und wird nicht wiederholt. Eine
+  // ausstehende Meldung ändert der Abgleich nicht, der eigene Stand gewinnt.
+  // Auch nach einem fehlgeschlagenen Abruf wird nachgeholt.
   try {
-    await retryPendingDutyPushes()
-  } catch (err) {
-    console.error('Dienstplan: Nachholen der Rückmeldungen fehlgeschlagen:', err.message)
+    await syncDutyFeed(url, options, withYesterday)
+  } finally {
+    try {
+      await retryPendingDutyPushes()
+    } catch (err) {
+      console.error('Dienstplan: Nachholen der Rückmeldungen fehlgeschlagen:', err.message)
+    }
   }
+}
 
+async function syncDutyFeed(url, options, withYesterday) {
   let events
   try {
     events = await fetchDutyFeed(url)
@@ -278,6 +316,12 @@ export async function syncDutyCalendar({ reconcileYesterday: withYesterday = fal
   const today = todayBerlin()
   const horizon = addDaysToDateString(today, BANK_LEAD_DAYS)
   const allEvents = Object.values(events).filter(e => e?.type === 'VEVENT')
+
+  try {
+    await settlePendingYesterday(allEvents, options, today)
+  } catch (err) {
+    console.error('Dienstplan: Abgleich ausstehender Rückmeldungen von gestern fehlgeschlagen:', err.message)
+  }
 
   let late = 0
   if (withYesterday) {

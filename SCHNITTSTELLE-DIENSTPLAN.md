@@ -1,6 +1,6 @@
 # Schnittstelle zum Dienstplan (Sicht der Haushalts-App)
 
-Stand: 2026-12-17, Version 1.26.0. Dieses Dokument beschreibt, was die Haushalts-App von der Quelle des Dienstplans erwartet und wie sie sich ihr gegenüber verhält. Es ist aus dem Code abgeleitet (`backend/src/services/duty-feed.js`, `duty-calendar.js`, `duty-done.js`, `duty-schedule.js`), nicht aus einer Spezifikation der Gegenseite; eine solche wurde bisher nicht veröffentlicht. Weicht die Gegenseite ab, gilt ihr Verhalten, und dieses Dokument wird angepasst.
+Stand: 2026-12-18, Code nach Version 1.26.0. Dieses Dokument beschreibt, was die Haushalts-App von der Quelle des Dienstplans erwartet und wie sie sich ihr gegenüber verhält. Es ist aus dem Code abgeleitet (`backend/src/services/duty-feed.js`, `duty-calendar.js`, `duty-done.js`, `duty-schedule.js`), nicht aus einer Spezifikation der Gegenseite; eine solche wurde bisher nicht veröffentlicht. Die Antworten der Gegenseite vom 2026-12-17 (huhn-support #6) sind eingearbeitet und in Abschnitt 4 zusammengefasst. Weicht die Gegenseite ab, gilt ihr Verhalten, und dieses Dokument wird angepasst.
 
 Die Anbindung hat zwei Teile: Die Haushalts-App **liest** einen Kalender im iCal-Format und **meldet** erledigte Dienste an eine Schreibschnittstelle. Beides ist optional und wird über die `.env` eingeschaltet (siehe README). Der Kalenderlink enthält einen geheimen Schlüssel und steht nur dort.
 
@@ -22,7 +22,7 @@ Die Anbindung hat zwei Teile: Die Haushalts-App **liest** einen Kalender im iCal
 |---|---|
 | `200` mit iCal-Inhalt | Kalender wird ausgewertet; `ETag` und `Last-Modified` werden für den nächsten Abruf gemerkt |
 | `304` | Der zuletzt gelesene Kalender gilt weiter; ausgewertet wird trotzdem (der Tag kann gewechselt haben) |
-| `429` oder jede Antwort mit `Retry-After` | Abrufpause für die genannte Zeit (Sekunden oder HTTP-Datum), ohne Angabe 60 Minuten, höchstens 24 Stunden; in der Pause kein Abruf |
+| `429` oder jede Antwort mit `Retry-After` | Abrufpause für die genannte Zeit (Sekunden oder HTTP-Datum), ohne Angabe 60 Minuten, höchstens 24 Stunden; in der Pause kein Abruf. `429` steht bei der Quelle für eine Pause wegen ihres Datenbank-Kontingents, nicht für eine feste Zahl erlaubter Abrufe |
 | übrige `4xx` | kein weiterer Versuch bis zum nächsten regulären Abruf |
 | `5xx` ohne `Retry-After`, Zeitüberschreitung, Verbindungsfehler | bis zu drei Versuche mit 5 und 10 Sekunden Abstand, danach bis zum nächsten regulären Abruf Ruhe |
 
@@ -33,7 +33,7 @@ Die Anbindung hat zwei Teile: Die Haushalts-App **liest** einen Kalender im iCal
 | `UID` | Zuordnung des Termins für Meldungen und für den Vortagsabgleich | bleibt für denselben Dienst unverändert, auch wenn sich der Termin sonst ändert |
 | `SUMMARY` | Titel der Aufgabe; Emojis werden entfernt, ab 80 Zeichen wird gekürzt; ein optionales Präfix kommt aus `DUTY_ICAL_LABEL` | nicht leer |
 | `DTSTART` | Datum des Dienstes in Europe/Berlin; eine Uhrzeit bestimmt Tageszeit (vor 11 Uhr morgens, vor 15 Uhr mittags, sonst abends), Reihenfolge und die Erinnerung 30 Minuten vorher; ein ganztägiger Termin hat keine Uhrzeit und keine Erinnerung | Datum oder Datum mit Uhrzeit |
-| `X-HUHN-ERLEDIGT` | `TRUE` = in der Quelle erledigt, `FALSE` = offen; fehlt das Feld, gilt der Stand als unbekannt und es passiert nichts. Groß- und Kleinschreibung egal, auch ohne `X-` wird das Feld erkannt | je Termin gesetzt, sobald die Quelle den Stand kennt |
+| `X-HUHN-ERLEDIGT` | `TRUE` = in der Quelle erledigt, `FALSE` = offen; fehlt das Feld, gilt der Stand als unbekannt (nicht als offen) und es passiert nichts. Groß- und Kleinschreibung egal, auch ohne `X-` wird das Feld erkannt | je Termin gesetzt, sobald die Quelle den Stand kennt, auch für zuordenbare vergangene Termine im Fenster; ältere, nicht mehr zuordenbare Termine können ohne das Feld erscheinen |
 | `DESCRIPTION`, `LOCATION`, `ATTENDEE`, `ORGANIZER` | nur für den optionalen Filter `DUTY_ICAL_FILTER` (Textsuche über diese Felder und `SUMMARY`) | keine |
 
 Nicht ausgewertet werden `SEQUENCE`, `LAST-MODIFIED`, `STATUS` und Serienregeln. Von einem Serientermin (`RRULE`) zählt nur der erste Termin; die Quelle sollte Einzeltermine liefern.
@@ -43,7 +43,7 @@ Nicht ausgewertet werden `SEQUENCE`, `LAST-MODIFIED`, `STATUS` und Serienregeln.
 - **Zeitfenster:** Aufgaben entstehen für Termine von heute bis sieben Tage voraus. Termine der Vergangenheit werden nicht angelegt.
 - **Anlegen, Umbenennen, Entfernen:** Ein Termin gilt als derselbe, wenn Titel, Datum und Uhrzeit übereinstimmen. Verschwindet ein Termin aus dem Kalender, wird seine Aufgabe entfernt, solange sie nicht erledigt ist.
 - **Haken übernehmen (heute):** Liefert der Kalender für einen Dienst von heute `TRUE` und ist er hier offen, wird er hier erledigt, ohne Person und ohne Punkte, mit einem Verlaufseintrag unter „Dienstplan“. Liefert er `FALSE` für einen so übernommenen Haken, wird der Haken hier wieder entfernt. Beides löst keine Meldung an die Schreibschnittstelle aus.
-- **Schonfrist:** In den zehn Minuten nach einer bestätigten eigenen Meldung wird ein abweichender Kalenderstand für diesen Dienst nicht übernommen, weil der Kalender den neuen Stand noch nicht zeigen muss.
+- **Schonfrist:** In den zehn Minuten nach einer bestätigten eigenen Meldung wird ein abweichender Kalenderstand für diesen Dienst nicht übernommen, weil der Kalender den neuen Stand noch nicht zeigen muss. Eine feste Höchstdauer, bis ein Haken im Kalender sichtbar ist, sagt die Quelle nicht zu; nach einer Änderung aktualisiert sie den Kalender ereignisbezogen, bei Fehlern kann es länger dauern.
 - **Vortagsabgleich:** Die Abrufe um 0 und 6 Uhr tragen für bekannte Dienste von gestern einen `TRUE`-Stand nach, zugeordnet über die `UID`. Eine Rücknahme (`FALSE`) für gestern bleibt ohne Wirkung. Dafür muss der Kalender die Termine des Vortags samt `X-HUHN-ERLEDIGT` noch enthalten.
 
 ## 2. Erledigte Dienste melden
@@ -65,13 +65,17 @@ Wer abgehakt hat, wird nicht mitgeschickt.
 
 | Antwort der Quelle | Folge |
 |---|---|
-| `200` | Meldung gilt als bestätigt |
+| `200` (ohne Inhalt) | Meldung gilt als bestätigt; die Quelle antwortet so auch, wenn der gemeldete Stand dort schon bestand |
 | `404` | endgültig abgelehnt (Termin unbekannt oder Schlüssel ohne Berechtigung): kein weiterer Versuch von selbst, Hinweis an die Admins; erneut senden nur von Hand |
-| `429` oder jede Antwort mit `Retry-After` | alle Meldungen ruhen für die genannte Zeit, ohne Angabe 60 Minuten, höchstens 24 Stunden |
-| jede andere Antwort, Zeitüberschreitung, Verbindungsfehler | neuer Versuch für diesen Dienst nach 15, 30, 60, 120 Minuten, danach alle 4 Stunden |
+| `400`, `405`, `413`, `415` | endgültig abgelehnt (ungültige Anfrage, Methode, Größe, Medientyp): die unveränderte Anfrage wird nicht wiederholt, Hinweis an die Admins; Konfiguration oder Format prüfen, danach erneut senden von Hand |
+| `429` oder jede Antwort mit `Retry-After` | alle Meldungen ruhen für die genannte Zeit, ohne Angabe 60 Minuten, höchstens 24 Stunden. Ein `503` aus der Anwendung der Quelle nennt mindestens 900 Sekunden |
+| jede andere Antwort (z. B. `503` ohne `Retry-After`), Zeitüberschreitung, Verbindungsfehler | neuer Versuch für diesen Dienst nach 15, 30, 60, 120 Minuten, danach alle 4 Stunden |
 
-- **Nachholen:** Ausstehende Meldungen werden alle 15 Minuten und vor jedem Kalenderabruf geprüft, für Dienste von heute und gestern. Ältere werden nicht mehr gemeldet.
-- **Erledigt sich von selbst:** Zeigt der Kalender für einen Dienst mit ausstehender Meldung bereits den hiesigen Stand, gilt die Meldung als nicht mehr nötig.
+Antworten einer vorgeschalteten Schicht (Webserver, Proxy) können von dieser Tabelle abweichen; die Haushalts-App behandelt sie nach dem Statuscode.
+
+- **503 heißt „unbekannt“:** Ein `503` sagt nichts darüber, ob der Haken bei der Quelle angekommen ist. Deshalb wird vor jeder Wiederholung beim Kalenderabruf erst der Kalender abgeglichen, und gesendet wird immer der aktuelle eigene Stand.
+- **Erledigt sich von selbst:** Zeigt der Kalender für einen Dienst mit ausstehender Meldung bereits den hiesigen Stand, gilt die Meldung als nicht mehr nötig und wird nicht wiederholt. Das gilt für Dienste von heute und von gestern, bei jedem Abruf.
+- **Nachholen:** Ausstehende Meldungen für Dienste von heute und gestern werden bei jedem Kalenderabruf nach dem Abgleich wiederholt, auch wenn der Abruf selbst fehlschlug. Zwischen den Abrufen (nachts) prüft die Haushalts-App sie zusätzlich alle 15 Minuten. Ältere Meldungen werden nicht mehr gesendet.
 - **Hinweis an die Admins:** nach drei Stunden ohne erfolgreiche Meldung einmal je Dienst.
 - **Fehlersuche:** Bei einer Antwort ungleich `200` protokolliert die Haushalts-App `Content-Type`, `Retry-After`, `X-Request-ID`, `Server` und die ersten 500 Zeichen des Antworttextes; Schlüssel und Adresse werden darin unkenntlich gemacht. Eine `X-Request-ID` (höchstens 80 Zeichen aus Buchstaben, Ziffern und `. _ : -`) wird in der Admin-Karte angezeigt und kann der Gegenseite zur Suche genannt werden.
 
@@ -83,9 +87,11 @@ Wer abgehakt hat, wird nicht mitgeschickt.
 - Keine Schreibaufrufe zu Testzwecken; `Retry-After` und Abrufpausen werden beachtet.
 - Zugesagt, noch nicht geliefert: zusätzliche Felder im Kalender dafür, wer einen Dienst abgehakt hat und wann. Bis dahin zeigt der Verlauf „Dienstplan“ und den Zeitpunkt der Übernahme.
 
-## 4. Offene Fragen an die Gegenseite
+## 4. Antworten der Gegenseite (2026-12-17)
 
-1. Stimmt die Beschreibung der Schreibschnittstelle (Felder, Antwortcodes, Idempotenz) mit ihrer Umsetzung überein, und gibt es weitere Antwortcodes, auf die die Haushalts-App eigens reagieren sollte?
-2. Trägt jeder Termin im Fenster von 30 Tagen zurück `X-HUHN-ERLEDIGT`, auch an vergangenen Tagen? Der Vortagsabgleich braucht mindestens den Vortag.
-3. Wie schnell nach einem Haken in der Quelle zeigt der Kalender den neuen Stand samt neuem `ETag`? Am 2026-12-10 fehlte ein zwei Minuten alter Haken beim Abruf um Mitternacht.
-4. Gibt es eine Obergrenze für Abrufe oder Meldungen, ab der die Quelle mit `429` antwortet?
+Die Fragen aus huhn-support #6 hat die Gegenseite anhand ihres Codes beantwortet, ohne produktive Aufrufe. Eingearbeitet in die Abschnitte oben.
+
+1. **Schreibschnittstelle:** Felder und Idempotenz stimmen. `200` ohne Inhalt bestätigt auch einen schon bestehenden Stand, `404` ist endgültig. Dazu kommen `400`, `405`, `413` und `415`, bei denen die unveränderte Anfrage nicht wiederholt werden soll. `429` und `503` nennen `Retry-After`; bei einem `503` aus der Anwendung mindestens 900 Sekunden. Ein `503` belegt weder Erfolg noch Misserfolg.
+2. **`X-HUHN-ERLEDIGT` in der Vergangenheit:** `TRUE` oder `FALSE`, solange der Stand bekannt und der Termin zuordenbar ist, auch an vergangenen Tagen im Fenster. Nicht mehr zuordenbare Alttermine können ohne das Feld erscheinen; eine Garantie für jeden alten Termin gibt es nicht. Für den Vortagsabgleich genügt das.
+3. **Aktualität:** Nach einer bestätigten Änderung wird der Kalender ereignisbezogen neu geschrieben, mit neuem `ETag`. Eine feste Höchstdauer bis zur Sichtbarkeit ist nicht zugesagt. Schonfrist und Wiederholung des Vortagsabgleichs um 6 Uhr bleiben deshalb.
+4. **Obergrenze:** Keine feste Zahl erlaubter Abrufe oder Meldungen. `429` steht für eine Pause wegen des Datenbank-Kontingents der Quelle. Das 15-Minuten-Raster bleibt freigegeben.

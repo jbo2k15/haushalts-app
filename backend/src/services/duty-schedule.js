@@ -54,3 +54,14 @@ export function minutesUntilNextDutyFetch(hour, minute, step = dutyFetchMinutes(
   const next = slots.find(s => s > now) ?? slots[0] + 24 * 60
   return next - now
 }
+
+// Läuft zu dieser Minute (Berliner Zeit) ein Kalenderabruf? Der holt danach
+// auch liegengebliebene Rückmeldungen nach (duty-calendar.js) - der
+// Viertelstunden-Lauf in scheduler.js lässt sie dann aus, damit keine
+// Meldung wiederholt wird, bevor der Kalender abgeglichen ist.
+export function isDutyFetchMinute(date = new Date(), step = dutyFetchMinutes()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date).map(p => [p.type, p.value]))
+  return dutyFetchSlots(step).includes(Number(parts.hour) * 60 + Number(parts.minute))
+}

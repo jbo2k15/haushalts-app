@@ -176,6 +176,22 @@ describe('Dienstplan: Rückmeldung an die Quelle', () => {
     expect(JSON.stringify(error.mock.calls)).not.toContain('geheim123')
   })
 
+  it.each([400, 405, 413, 415])('gibt bei %i auf, statt die unveränderte Anfrage zu wiederholen', async (status) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    respond(status)
+    await tick()
+    await waitForSync('rejected')
+    expect(await isTicked()).toBe(true)
+    expect((await morningTask()).externalError).toBe(String(status))
+    later(300)
+    await retryPendingDutyPushes()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const text = JSON.stringify(error.mock.calls)
+    expect(text).toContain(`HTTP ${status}`)
+    expect(text).toContain('nicht automatisch wiederholt')
+    expect(text).not.toContain('geheim123')
+  })
+
   it('meldet nichts für Aufgaben ohne ausstehende Meldung', async () => {
     expect(await pushDutyState((await morningTask()).id)).toBe('skipped')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -368,6 +384,37 @@ describe('Dienstplan: Erledigt-Status aus dem Abo', () => {
     await retryPendingDutyPushes()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(sendPushToAdmins).not.toHaveBeenCalled()
+  })
+
+  it('gleicht beim Kalenderabruf erst den Kalender ab und wiederholt danach nur, was noch fehlt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+
+    // Wiederholung fällig, die Quelle hat den Haken trotz 503 gesetzt: keine zweite Meldung
+    later(15)
+    feedMock.mockResolvedValue(feed({ 'HUHN-ERLEDIGT': 'TRUE' }))
+    await syncDutyCalendar()
+    expect((await morningTask()).externalSync).toBe('synced')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('wiederholt beim Kalenderabruf, wenn der Kalender den Stand noch nicht zeigt, auch nach einem fehlgeschlagenen Abruf', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    respond(503)
+    await tick()
+    await vi.waitFor(async () => expect((await morningTask()).externalError).toBe('503'))
+
+    respond(200)
+    later(15)
+    feedMock.mockRejectedValue(new Error('Abruf fehlgeschlagen'))
+    await syncDutyCalendar()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect((await morningTask()).externalSync).toBe('synced')
+    expect(lastBody()).toMatchObject({ uid: 'uid-morgens', erledigt: true })
   })
 
   it('wertet auch ein zurückgenommenes Abhaken als angekommen, wenn der Kalender "offen" zeigt', async () => {
