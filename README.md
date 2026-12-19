@@ -133,6 +133,15 @@ Optional: Ein Push nach `main` kann nach grüner CI automatisch deployen. Dafür
 - Deploy bricht mit `npm error code ECONNRESET` beim Docker-Build ab → kurzer Netzwerkfehler des Servers, kein Code-Problem: den fehlgeschlagenen Job in GitHub Actions einfach neu starten („Re-run failed jobs“). Die alten Container laufen bis dahin weiter.
 - Voraussetzung (öffentliches Repo!): GitHub → Settings → Actions → General → „Require approval for all outside collaborators“. Zusätzlich sind Pull Requests auf „Collaborators only“ beschränkt (Settings → General → Features); Dependabot kann trotzdem PRs anlegen.
 
+### Wöchentlicher Neubau
+
+Die Basis-Images sind bewegliche Tags (`node:26-alpine`, `nginxinc/nginx-unprivileged:alpine`). Ihre Sicherheits-Patches kommen nur mit einem Neubau an, und gebaut wird sonst nur, wenn ein Push `backend/` oder `frontend/` ändert. Der Workflow `.github/workflows/rebuild.yml` baut deshalb montags um 02:37 UTC (03:37 MEZ / 04:37 MESZ) beide Images auf dem self-hosted Runner neu und startet die App neu. Er ruft `scripts/deploy.sh` mit `FORCE_REBUILD=1` auf; das CI-Gate bleibt aktiv, gebaut wird also nur ein Stand mit grüner CI.
+
+- Folge: einmal pro Woche ein kurzer Neustart der App, wie bei jedem Deploy.
+- Fällt ein verspäteter Lauf in die Zeit von 09:45 bis 10:35 Uhr (tägliches Backup des Servers), wartet er bis 10:35 Uhr.
+- Der Lauf zeigt die Node-Version im Backend-Container vor und nach dem Neubau.
+- Von Hand: `gh workflow run rebuild.yml`, oder auf dem Server `FORCE_REBUILD=1 SKIP_TESTS=1 deploy`.
+
 Beim allerersten Lauf lädt Playwright einmalig Chromium herunter (~115 MB) — das kann etwas dauern, wird danach aber gecached (`~/.cache/ms-playwright`). Host-seitige `node_modules` bleiben zwischen Deploys erhalten (`npm ci` läuft nur erneut, wenn sich die jeweilige `package-lock.json` seit dem letzten Deploy geändert hat oder `node_modules` noch fehlt) — kostet dauerhaft ca. 500 MB Platz, spart aber die volle Neuinstallation bei jedem Deploy ohne Dependency-Änderung.
 
 ---
