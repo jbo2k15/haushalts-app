@@ -1,0 +1,74 @@
+name: Wöchentlicher Neubau
+
+# Baut einmal pro Woche beide Produktions-Images neu, auch wenn sich am Code
+# nichts geaendert hat. Grund: Die Basis-Images sind bewegliche Tags
+# (node:26-alpine, nginxinc/nginx-unprivileged:alpine). Ihre Sicherheits-Patches
+# kommen nur mit einem Neubau an (deploy.sh baut mit --pull), und gebaut wird
+# sonst nur bei einem Push, der backend/ oder frontend/ aendert. Ohne diesen Lauf
+# bliebe ein alter Node-Stand liegen, bis Trivy ihn meldet (Anlass: Node 26.15.1
+# vom 17.12.2026, das nur zufaellig durch einen Deploy am Folgetag ankam).
+#
+# Folge: einmal pro Woche ein kurzer Neustart der App (wie bei jedem Deploy).
+#
+# Bewusst NUR schedule + workflow_dispatch, nie push/pull_request: dieser Job
+# laeuft auf dem Produktions-Host (oeffentliches Repo!). workflow_dispatch
+# koennen nur Personen mit Schreibrecht ausloesen.
+on:
+  schedule:
+    # montags 02:37 UTC = 03:37 MEZ / 04:37 MESZ: nach der Datenbank-Sicherung
+    # (03:00 Ortszeit) und 40 Minuten vor dem Trivy-Lauf (03:17 UTC), der damit
+    # im Regelfall die frischen Images prueft. GitHub startet geplante Laeufe
+    # teils deutlich spaeter - deshalb unten die Pruefung auf das Backup-Fenster.
+    - cron: '37 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    name: Neubau (self-hosted)
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, proxmox-prod]
+    # Dieselbe Gruppe wie der Deploy in ci.yml: Neubau und Deploy laufen nie
+    # gleichzeitig, der zweite wartet.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    timeout-minutes: 75
+    env:
+      # Kein SKIP_CI_CHECK: deploy.sh zieht den Stand von main und baut nur,
+      # wenn die CI fuer genau diesen Commit gruen ist.
+      SKIP_TESTS: '1'
+      NOTIFY_ON_FAILURE: '1'
+      FORCE_REBUILD: '1'
+    steps:
+      # Serverregel: kein Eingriff waehrend des taeglichen Backups des
+      # Containers (10:00-10:30 Ortszeit). Faellt ein verspaeteter Lauf in die
+      # Zeit von 09:45 bis 10:35, wartet er bis 10:35.
+      - name: Backup-Fenster abwarten
+        run: |
+          set -euo pipefail
+          now=$(( 10#$(TZ=Europe/Berlin date +%H) * 60 + 10#$(TZ=Europe/Berlin date +%M) ))
+          start=$(( 9 * 60 + 45 ))
+          end=$(( 10 * 60 + 35 ))
+          if [ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]; then
+            wait_min=$(( end - now ))
+            echo "Backup-Fenster: warte ${wait_min} Minuten bis 10:35 Uhr."
+            sleep $(( wait_min * 60 ))
+          else
+            echo "Ausserhalb des Backup-Fensters."
+          fi
+
+      - name: Stand vorher
+        run: |
+          docker compose -f /opt/haushalts-app/docker-compose.yml exec -T backend node --version || true
+
+      - name: Neubau und Neustart
+        run: bash /opt/haushalts-app/scripts/deploy.sh
+
+      - name: Stand nachher
+        run: |
+          set -euo pipefail
+          docker compose -f /opt/haushalts-app/docker-compose.yml exec -T backend node --version
+          docker image inspect --format '{{.RepoTags}} gebaut {{.Created}}' haushalts-app-backend haushalts-app-frontend

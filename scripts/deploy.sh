@@ -14,8 +14,14 @@ LAST_DEPLOY_FILE="$REPO_ROOT/.last-deploy"
 # NOTIFY_ON_FAILURE=1: bei Abbruch Push an alle Admins (best-effort, ueber das
 #   Backend-Container-Skript; GitHubs Fehlermail bleibt als Rueckfall). Bei
 #   manuellem deploy aus: du siehst den Fehler im Terminal.
+# FORCE_REBUILD=1: beide Images auch ohne Code-Aenderung neu bauen (woechentlicher
+#   Lauf, .github/workflows/rebuild.yml). Grund: die Basis-Images sind bewegliche
+#   Tags (node:26-alpine, nginx-unprivileged:alpine); ihre Sicherheits-Patches
+#   kommen nur mit einem Neubau an, und ohne Push unter backend/ oder frontend/
+#   gaebe es keinen. Das CI-Gate bleibt dabei aktiv.
 RUN_TESTS=true
 [ "${SKIP_TESTS:-0}" = "1" ] && RUN_TESTS=false
+FORCE_REBUILD="${FORCE_REBUILD:-0}"
 
 on_exit() {
   local rc=$?
@@ -38,7 +44,7 @@ FRONTEND_IMAGE_MISSING=false
 docker image inspect haushalts-app-backend >/dev/null 2>&1 || BACKEND_IMAGE_MISSING=true
 docker image inspect haushalts-app-frontend >/dev/null 2>&1 || FRONTEND_IMAGE_MISSING=true
 
-if [ "$LAST_DEPLOYED" = "$CURRENT_HEAD" ] && [ "$BACKEND_IMAGE_MISSING" = false ] && [ "$FRONTEND_IMAGE_MISSING" = false ]; then
+if [ "$FORCE_REBUILD" != "1" ] && [ "$LAST_DEPLOYED" = "$CURRENT_HEAD" ] && [ "$BACKEND_IMAGE_MISSING" = false ] && [ "$FRONTEND_IMAGE_MISSING" = false ]; then
   echo "▸ Bereits auf dem zuletzt deployten Stand — nichts zu tun."
   exit 0
 fi
@@ -118,6 +124,11 @@ else
 fi
 [ "$BACKEND_IMAGE_MISSING" = true ] && BACKEND_CHANGED=true
 [ "$FRONTEND_IMAGE_MISSING" = true ] && FRONTEND_CHANGED=true
+if [ "$FORCE_REBUILD" = "1" ]; then
+  echo "▸ FORCE_REBUILD=1 — beide Images werden neu gebaut."
+  BACKEND_CHANGED=true
+  FRONTEND_CHANGED=true
+fi
 
 if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ]; then
   echo "▸ Keine Änderungen an backend/ oder frontend/ — kein Rebuild nötig."
