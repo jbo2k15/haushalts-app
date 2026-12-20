@@ -16,7 +16,9 @@ import { sendPushToAdmins } from './push.js'
 // (auch wenn er schon bestand), 404 = unbekannter Termin oder keine
 // Berechtigung (endgültig), 400/405/413/415 = Anfrage passt nicht zur
 // Schnittstelle (endgültig - eine unveränderte Wiederholung hilft nicht,
-// Konfiguration oder Format prüfen), alles andere (503, Netzwerk) = später
+// Konfiguration oder Format prüfen), 3xx = Weiterleitung (endgültig, wird nicht
+// verfolgt: der Schlüssel steht im Body und soll nur an die eingetragene
+// Adresse gehen), alles andere (503, Netzwerk) = später
 // erneut versuchen. Ein 503 sagt nichts darüber, ob der Haken angekommen ist:
 // Vor jeder Wiederholung gleicht der Kalenderabruf den Stand ab
 // (duty-calendar.js); gesendet wird immer der aktuelle eigene Stand.
@@ -94,6 +96,15 @@ const FINAL_STATUS = new Map([
   [413, 'Anfrage zu groß'],
   [415, 'Medientyp nicht unterstützt'],
 ])
+
+// Weiterleitungen werden nie verfolgt (fetch mit redirect: 'manual'): Bei 307
+// und 308 würde fetch den Body samt Schlüssel an das neue Ziel schicken. Eine
+// 3xx-Antwort gilt deshalb wie 404 als endgültige Ablehnung; nach Prüfung der
+// Adresse von Hand erneut senden. Auch von egg-stock.js genutzt.
+export function finalStatusText(status) {
+  if (status >= 300 && status < 400) return 'Weiterleitung, nicht verfolgt - Adresse prüfen'
+  return FINAL_STATUS.get(status) ?? null
+}
 
 const backoff = new Map() // taskId -> { failures, nextAt }
 let pausedUntil = 0
@@ -227,6 +238,7 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key: config.key, uid: task.externalUid, erledigt }),
+      redirect: 'manual',
       // Bricht die Anfrage nach Ablauf wirklich ab.
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
@@ -259,10 +271,11 @@ export async function pushDutyState(taskId, { immediate = false } = {}) {
     console.log(`Dienstplan: ${what} bestätigt (HTTP 200, ${ms} ms)`)
     return 'ok'
   }
-  if (FINAL_STATUS.has(status)) {
+  const finalText = finalStatusText(status)
+  if (finalText) {
     backoff.delete(taskId)
     const hint = status === 404 ? '' : ' - wird nicht automatisch wiederholt, Konfiguration oder Format prüfen'
-    console.error(`Dienstplan: ${what} abgelehnt (HTTP ${status}: ${FINAL_STATUS.get(status)})${hint}${detail}`)
+    console.error(`Dienstplan: ${what} abgelehnt (HTTP ${status}: ${finalText})${hint}${detail}`)
     await prisma.task.update({ where: { id: taskId }, data: { externalSync: 'rejected', externalAttemptAt: new Date(), externalError: String(status), externalRequestId: requestIdOf(res) } })
     if (!task.externalAlertedAt) {
       await alertAdmins(task, `Die Meldung für den Dienst „${task.title}“ (${dateText(task.dueDate)}) wurde vom Dienstplan abgelehnt. Details im Admin-Bereich unter Aufgaben.`)

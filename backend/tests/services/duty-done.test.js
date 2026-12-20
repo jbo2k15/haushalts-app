@@ -192,6 +192,21 @@ describe('Dienstplan: Rückmeldung an die Quelle', () => {
     expect(text).not.toContain('geheim123')
   })
 
+  it.each([301, 302, 307, 308])('folgt bei %i keiner Weiterleitung und gibt auf', async (status) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    respond(status, { location: 'https://anderswo.example/x' })
+    await tick()
+    await waitForSync('rejected')
+    expect(fetchMock.mock.calls[0][1].redirect).toBe('manual')
+    expect((await morningTask()).externalError).toBe(String(status))
+    later(300)
+    await retryPendingDutyPushes()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const text = JSON.stringify(error.mock.calls)
+    expect(text).toContain('Weiterleitung, nicht verfolgt')
+    expect(text).not.toContain('geheim123')
+  })
+
   it('meldet nichts für Aufgaben ohne ausstehende Meldung', async () => {
     expect(await pushDutyState((await morningTask()).id)).toBe('skipped')
     expect(fetchMock).not.toHaveBeenCalled()

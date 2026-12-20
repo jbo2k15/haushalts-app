@@ -3,6 +3,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js'
 import { requireDisplay, isDisplayApiEnabled } from '../middleware/display.js'
 import * as display from '../domain/display.js'
 import { checkLowStockAlerts } from '../services/storage-alerts.js'
+import { triggerEggStockSync } from '../services/egg-stock.js'
 
 // Familien-Display. Zwei getrennte Zugangswege in einem Router:
 //   - /tokens, /status: Verwaltung der Schluessel durch angemeldete Admins.
@@ -54,6 +55,7 @@ router.post('/storage/items/:id/restock', requireDisplay, async (req, res) => {
   // Wie in routes/storage.js: Knapp-Status nachziehen, ohne die Antwort
   // darauf warten zu lassen.
   checkLowStockAlerts().catch(err => console.error('Vorrat: Fehler beim Knapp-Check:', err.message))
+  triggerEggStockSync()
   res.json(item)
 })
 
@@ -62,6 +64,7 @@ router.post('/storage/items/:id/restock', requireDisplay, async (req, res) => {
 router.post('/storage/items/:id/adjust', requireDisplay, async (req, res) => {
   const item = await display.adjustFromDisplay(req.params.id, req.body ?? {})
   checkLowStockAlerts().catch(err => console.error('Vorrat: Fehler beim Knapp-Check:', err.message))
+  triggerEggStockSync()
   res.json(item)
 })
 

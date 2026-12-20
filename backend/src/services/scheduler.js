@@ -5,6 +5,7 @@ import { syncWasteCalendar } from './waste-calendar.js'
 import { syncDutyCalendar } from './duty-calendar.js'
 import { dutyFetchCrons, DUTY_MORNING_CRON, isDutyFetchMinute } from './duty-schedule.js'
 import { retryPendingDutyPushes } from './duty-done.js'
+import { syncEggStock, initEggStockSync } from './egg-stock.js'
 import { sendDutyReminders } from './duty-reminder.js'
 import { checkWeatherDependentTasks } from './weather.js'
 import { todayString, twoDaysAgoString, currentWeekStart, currentMonthStart, dateToISO, dateStringInBerlin, addDaysToDateString, mondayOnOrBefore, addMonthsToMonthString, compareMonthStrings } from '../lib/dates.js'
@@ -526,6 +527,8 @@ export async function pruneOldTaskLogs() {
 }
 
 export function startScheduler() {
+  initEggStockSync().catch(err => console.error('[Scheduler] Fehler bei initEggStockSync:', err.message))
+
   cron.schedule('* * * * *', async () => {
     try {
       await sendDailyReminders()
@@ -589,6 +592,13 @@ export function startScheduler() {
       }
     } catch (err) {
       console.error('[Scheduler] Fehler bei retryPendingDutyPushes:', err.message)
+    }
+    // Eierbestand an die Hühner-App: Lebenszeichen, Wiederholungen und
+    // Änderungen, die an keiner Route vorbeikamen (egg-stock.js).
+    try {
+      await syncEggStock()
+    } catch (err) {
+      console.error('[Scheduler] Fehler bei syncEggStock:', err.message)
     }
   }, { timezone: 'Europe/Berlin' })
 
