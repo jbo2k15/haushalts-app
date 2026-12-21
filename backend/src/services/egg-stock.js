@@ -14,9 +14,13 @@ import { sendPushToAdmins } from './push.js'
 //   EGG_STOCK_ITEM_ID   ID des Vorrats-Artikels (nicht der Name: Umbenennen
 //                       oder ein zweiter Artikel "Eier" ändern nichts).
 //   EGG_STOCK_LOCATION  Lagerort, in dem der Artikel liegen muss (Default "Garage").
+//   EGG_STOCK_RESERVE   Eigenbedarf (ganze Zahl ab 0, Default 0), der vom Bestand
+//                       abgezogen wird, bevor gemeldet wird.
 //
 // Vertrag: POST { key, bestand, einheit: "Stück", stand } - idempotent.
-// bestand: ganze Zahl ab 0 (Kommazahlen werden abgerundet). stand: Zeitpunkt
+// bestand: die VERFÜGBAREN Eier, also Bestand des Artikels (Kommazahlen
+// abgerundet) minus Reserve, nie unter 0 - ganze Zahl ab 0. Die Reserve selbst
+// und der Gesamtbestand verlassen die App nicht. stand: Zeitpunkt
 // der letzten Änderung, UTC mit Millisekunden, bei jeder Änderung später als
 // der zuletzt gesendete (auch bei zwei Änderungen in derselben Millisekunde
 // oder wenn die Serveruhr zurückspringt). Das Lebenszeichen schickt denselben
@@ -101,14 +105,20 @@ export function eggStockConfig() {
   else if (!key) problem = 'EGG_STOCK_URL ist gesetzt, aber EGG_STOCK_KEY fehlt (eigener Schlüssel, der Kalenderschlüssel wird bewusst nicht verwendet)'
   else if (dutyKeys().includes(key)) problem = 'EGG_STOCK_KEY ist derselbe wie der Kalender-/Dienstschlüssel - bitte den eigenen Schlüssel für Bestandsmeldungen eintragen'
   else if (!itemId) problem = 'EGG_STOCK_ITEM_ID fehlt (ID des Vorrats-Artikels)'
+  // Reserve: leer = 0. Ein ungültiger Wert schaltet die Meldung ab, statt
+  // stillschweigend ohne Reserve (und damit mehr als gewollt) zu melden.
+  const reserveText = (process.env.EGG_STOCK_RESERVE || '').trim()
+  const reserve = reserveText === '' ? 0 : Number(reserveText)
+  if (!problem && !(/^\d{1,6}$/.test(reserveText || '0'))) problem = 'EGG_STOCK_RESERVE muss eine ganze Zahl ab 0 sein'
   if (problem) {
     warnOnce(`${problem} - Meldungen bleiben aus`)
     return null
   }
-  return { url, key, itemId, location }
+  return { url, key, itemId, location, reserve }
 }
 
-// Aktueller Bestand des Artikels als ganze Zahl, oder { unknown: Grund }.
+// Verfügbarer Bestand (Bestand des Artikels minus Reserve, nie unter 0) als
+// ganze Zahl, oder { unknown: Grund }.
 export async function readEggStock(config) {
   const item = await prisma.storageItem.findUnique({ where: { id: config.itemId }, include: { location: true } })
   if (!item) return { unknown: 'Artikel aus EGG_STOCK_ITEM_ID nicht gefunden' }
@@ -120,7 +130,7 @@ export async function readEggStock(config) {
   if (typeof item.quantity !== 'number' || !Number.isFinite(item.quantity) || item.quantity < 0) {
     return { unknown: 'Bestand ist keine gültige Zahl' }
   }
-  return { bestand: Math.floor(item.quantity) }
+  return { bestand: Math.max(0, Math.floor(item.quantity) - (config.reserve ?? 0)) }
 }
 
 async function alertAdmins(body) {

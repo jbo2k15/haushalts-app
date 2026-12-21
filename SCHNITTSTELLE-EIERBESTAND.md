@@ -11,7 +11,7 @@ Die Haushalts-App meldet den Bestand **eines** Vorrats-Artikels (Eier, Lagerort 
 | Methode | `POST` auf `EGG_STOCK_URL`, nur HTTPS, `Content-Type: application/json` |
 | Inhalt | `{"key": "<Schlüssel>", "bestand": 20, "einheit": "Stück", "stand": "2026-12-20T18:19:13.482Z"}` |
 | Schlüssel | `EGG_STOCK_KEY`, ein eigener Schlüssel nur für Bestandsmeldungen. Kein Rückfall auf den Kalender- oder Dienstschlüssel; ist einer davon eingetragen, bleibt die Meldung aus |
-| `bestand` | ganze Zahl ab 0; Kommazahlen werden abgerundet. `0` ist ein gültiger Bestand |
+| `bestand` | die **verfügbaren** Eier: Bestand des Artikels (Kommazahlen abgerundet) minus Reserve (`EGG_STOCK_RESERVE`, Default 0), nie unter 0. Ganze Zahl ab 0, die genaue Anzahl, keine Stufen. `0` ist ein gültiger Bestand. Der Gesamtbestand und die Reserve selbst werden nicht übertragen |
 | `einheit` | immer `Stück` |
 | `stand` | Zeitpunkt der letzten Änderung des Bestands, UTC mit Millisekunden. Jede Meldung mit geändertem Bestand hat einen späteren `stand` als die vorige, auch bei zwei Änderungen in derselben Millisekunde oder wenn die Serveruhr zurückspringt. Gemessen wird beim Abgleich, also bis zu einer Minute nach der Änderung |
 | Zeitlimit | 8 Sekunden |
@@ -45,7 +45,9 @@ Wie bei „Dienst erledigt“ (`SCHNITTSTELLE-DIENSTPLAN.md`, Abschnitt 2):
 
 Vereinbart (Hühner-App, 2026-12-20): eigener Schlüssel; Meldung bei Änderung und täglich als Lebenszeichen; `0` ist gültig; ältere Stände überschreiben neuere nicht; gleiche Meldungen sind idempotent; nach 48 Stunden ohne Lebenszeichen gilt der Bestand dort als nicht aktuell. Entnahmen aus der Hühner-App sind nicht Teil dieses Schritts.
 
-Offen (Rückfragen vom 2026-12-20 in #7):
+Entschieden (Betreiber der Haushalts-App, 2026-12-21, auf die Frage der Hühner-App vom selben Tag): `bestand` ist die genaue Anzahl der verfügbaren Eier nach Abzug einer einstellbaren Reserve (zunächst 0); keine Stufen. Eine geänderte Reserve wirkt wie eine Bestandsänderung und wird mit späterem `stand` gemeldet.
+
+Offen (Rückfragen vom 2026-12-20 in #7; Antworten der Hühner-App vom 2026-12-21: 1 ja; 2 bis 4 grundsätzlich geeignet bzw. sinnvoll, aber noch nicht verbindlich):
 
 1. Zählt eine Meldung mit unverändertem `bestand` und `stand` als Lebenszeichen?
 2. Wird `stand` mit Millisekunden angenommen?

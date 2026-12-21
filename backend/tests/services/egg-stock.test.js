@@ -9,7 +9,7 @@ vi.mock('../../src/services/push.js', () => ({
 const { syncEggStock, initEggStockSync, resetEggStockState, eggStockConfig, HEARTBEAT_MS, STUCK_ALERT_MS } = await import('../../src/services/egg-stock.js')
 const { sendPushToAdmins } = await import('../../src/services/push.js')
 
-const ENV_KEYS = ['EGG_STOCK_URL', 'EGG_STOCK_KEY', 'EGG_STOCK_ITEM_ID', 'EGG_STOCK_LOCATION', 'DUTY_ICAL_URL', 'DUTY_DONE_KEY']
+const ENV_KEYS = ['EGG_STOCK_URL', 'EGG_STOCK_KEY', 'EGG_STOCK_ITEM_ID', 'EGG_STOCK_LOCATION', 'EGG_STOCK_RESERVE', 'DUTY_ICAL_URL', 'DUTY_DONE_KEY']
 const ORIGINAL = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
 const URL_ = 'https://example.com/huhn/api/eierbestand'
 const START = new Date('2026-12-20T18:00:00.000Z')
@@ -46,6 +46,7 @@ beforeEach(async () => {
   process.env.EGG_STOCK_KEY = 'eier-schluessel'
   process.env.EGG_STOCK_ITEM_ID = item.id
   delete process.env.EGG_STOCK_LOCATION
+  delete process.env.EGG_STOCK_RESERVE
   process.env.DUTY_ICAL_URL = 'https://example.com/huhn/kalender.ics?key=kalender-schluessel'
   delete process.env.DUTY_DONE_KEY
 })
@@ -150,6 +151,60 @@ describe('Meldung', () => {
     later(1000)
     await syncEggStock()
     expect(bodies().map(b => b.bestand)).toEqual([12, 30, 2])
+  })
+})
+
+describe('Reserve', () => {
+  it('meldet ohne EGG_STOCK_RESERVE den ganzen Bestand', async () => {
+    expect(await syncEggStock()).toBe('ok')
+    expect(lastBody().bestand).toBe(12)
+  })
+
+  it('zieht die Reserve ab und sendet sie nicht mit', async () => {
+    process.env.EGG_STOCK_RESERVE = '5'
+    expect(await syncEggStock()).toBe('ok')
+    expect(lastBody()).toEqual({ key: 'eier-schluessel', bestand: 7, einheit: 'Stück', stand: expect.any(String) })
+  })
+
+  it('meldet nie weniger als 0, auch wenn der Bestand unter der Reserve liegt', async () => {
+    process.env.EGG_STOCK_RESERVE = '20'
+    expect(await syncEggStock()).toBe('ok')
+    expect(lastBody().bestand).toBe(0)
+  })
+
+  it('zieht die Reserve vom abgerundeten Bestand ab', async () => {
+    process.env.EGG_STOCK_RESERVE = '2'
+    await setQty(7.9)
+    expect(await syncEggStock()).toBe('ok')
+    expect(lastBody().bestand).toBe(5)
+  })
+
+  it('eine Änderung innerhalb der Reserve löst keine neue Meldung aus', async () => {
+    process.env.EGG_STOCK_RESERVE = '20'
+    await syncEggStock()
+    await setQty(15)
+    expect(await syncEggStock()).toBe('idle')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('eine geänderte Reserve wird wie eine Bestandsänderung mit späterem stand gemeldet', async () => {
+    await syncEggStock()
+    const first = lastBody()
+    process.env.EGG_STOCK_RESERVE = '4'
+    later(minutes(5))
+    expect(await syncEggStock()).toBe('ok')
+    expect(lastBody().bestand).toBe(8)
+    expect(new Date(lastBody().stand).getTime()).toBeGreaterThan(new Date(first.stand).getTime())
+  })
+
+  it('bleibt aus bei ungültiger Reserve, statt ohne Reserve zu melden', async () => {
+    for (const bad of ['-1', '2.5', 'zwei', '1e3']) {
+      resetEggStockState()
+      process.env.EGG_STOCK_RESERVE = bad
+      expect(eggStockConfig()).toBeNull()
+      expect(await syncEggStock()).toBe('off')
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
