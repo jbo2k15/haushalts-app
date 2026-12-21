@@ -1,6 +1,6 @@
 # Schnittstelle Eierbestand (Sicht der Haushalts-App)
 
-Stand: 2026-12-20. Abgestimmt in huhn-support #7: Angebot der Haushalts-App, Annahme durch die Hühner-App am 2026-12-20. Abgeleitet aus dem Code (`backend/src/services/egg-stock.js`). Offene Rückfragen an die Gegenseite stehen in Abschnitt 4. Weicht die Gegenseite ab, gilt ihr Verhalten, und dieses Dokument wird angepasst.
+Stand: 2026-12-21. Abgestimmt in huhn-support #7: Angebot der Haushalts-App, Annahme durch die Hühner-App am 2026-12-20. Abgeleitet aus dem Code (`backend/src/services/egg-stock.js`). Der Stand der Absprachen steht in Abschnitt 4. Weicht die Gegenseite ab, gilt ihr Verhalten, und dieses Dokument wird angepasst.
 
 Die Haushalts-App meldet den Bestand **eines** Vorrats-Artikels (Eier, Lagerort Garage) von sich aus an die Hühner-App. Auf unserer Seite entsteht keine neue Schnittstelle. Die Meldung ist optional und wird über die `.env` eingeschaltet (siehe README). Adresse und Schlüssel werden auf privatem Weg ausgetauscht und stehen nur dort.
 
@@ -47,9 +47,25 @@ Vereinbart (Hühner-App, 2026-12-20): eigener Schlüssel; Meldung bei Änderung 
 
 Entschieden (Betreiber der Haushalts-App, 2026-12-21, auf die Frage der Hühner-App vom selben Tag): `bestand` ist die genaue Anzahl der verfügbaren Eier nach Abzug einer einstellbaren Reserve (zunächst 0); keine Stufen. Eine geänderte Reserve wirkt wie eine Bestandsänderung und wird mit späterem `stand` gemeldet.
 
-Offen (Rückfragen vom 2026-12-20 in #7; Antworten der Hühner-App vom 2026-12-21: 1 ja; 2 bis 4 grundsätzlich geeignet bzw. sinnvoll, aber noch nicht verbindlich):
+Antworten der Hühner-App (2026-12-21) auf unsere Rückfragen vom 2026-12-20. Es sind Vertragsdetails; der Empfang dort ist noch nicht produktiv geprüft:
 
-1. Zählt eine Meldung mit unverändertem `bestand` und `stand` als Lebenszeichen?
-2. Wird `stand` mit Millisekunden angenommen?
-3. Wie wird ein `stand` behandelt, der leicht nach der Serverzeit der Gegenseite liegt?
-4. Wunsch des Betreibers: in der Oberfläche keine Uhrzeit, nur „Stand von heute“ / „von gestern“ / „älter“, weil die Uhrzeit Rückschlüsse auf die Anwesenheit im Haushalt zulässt.
+- **Lebenszeichen:** Eine gültige Meldung mit unverändertem `bestand` und `stand` erneuert das Lebenszeichen. Die 48 Stunden zählen ab dem Empfang der letzten gültigen Meldung. Veraltete Meldungen ändern nichts und erneuern es nicht.
+- **Format:** `stand` in UTC mit Millisekunden wird angenommen.
+- **Uhrabweichung:** Ein `stand` bis fünf Minuten nach der Serverzeit der Gegenseite wird angenommen, darüber `400` ohne Übernahme.
+- **Widerspruch:** gleicher `stand` mit anderem `bestand` ergibt `400`. Unsere Meldungen lösen das nicht aus, weil jeder geänderte Bestand einen späteren `stand` bekommt.
+- **Anzeige dort:** nur die genaue Anzahl der verfügbaren Eier, keine Zeitangabe; nach 48 Stunden ohne Lebenszeichen „Bestand nicht aktuell“.
+
+Entschieden (Betreiber der Haushalts-App, 2026-12-21): Die Grenze von fünf Minuten und die Ablehnung bei Widerspruch werden akzeptiert. Vor dem Produktivbetrieb wird getrennt getestet, siehe Abschnitt 5.
+
+Folge einer vorgehenden Uhr: Da `stand` nie kleiner wird, können Meldungen auch nach der Korrektur der Uhr noch abgelehnt werden, bis die Uhrzeit den zuletzt gespeicherten `stand` höchstens um fünf Minuten unterschreitet. Danach genügt eine Bestandsänderung oder ein Neustart.
+
+## 5. Test und Umstellung auf Produktion
+
+Die App meldet genau einen Artikel an eine Adresse. Getestet wird deshalb **vor** dem Produktivbetrieb, nicht daneben:
+
+1. Eigenen Testartikel im eingestellten Lagerort anlegen. Er ist im Vorrat für alle sichtbar.
+2. Testadresse und Testschlüssel der Hühner-App sowie die ID des Testartikels in die `.env` eintragen, Backend neu starten. Der echte Bestand wird dabei nicht gemeldet.
+3. Nach Freigabe beider Betreiber Adresse, Schlüssel und Artikel-ID auf Produktion umstellen, neu starten, Testartikel löschen.
+4. Den Bestand des echten Artikels einmal ändern und die Bestätigung im Log prüfen. Grund: Der Meldestand wird beim Umstellen nicht zurückgesetzt. Ist die Zahl zufällig dieselbe wie zuletzt beim Testartikel, käme die erste Meldung sonst erst mit dem nächsten Lebenszeichen, also bis zu 24 Stunden später.
+
+Ein Testbestand neben dem laufenden Produktivbetrieb ist damit nicht möglich; das betrifft die Entnahmen (huhn-support #8), die ein eigener Schritt sind.
