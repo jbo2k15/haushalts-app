@@ -46,8 +46,28 @@ test('Vorrat: Lagerort, Kategorie und Artikel anlegen, Menge ändern, Artikel l�
   await page.getByLabel('Menge', { exact: true }).fill('1,5')
   await page.getByRole('button', { name: 'Speichern' }).click()
   await expect(row.getByTestId('item-quantity')).toHaveText('1,5')
+  const increased = page.waitForResponse(r => r.url().endsWith('/adjust'))
   await row.getByRole('button', { name: 'Menge erhöhen' }).click()
   await expect(row.getByTestId('item-quantity')).toHaveText('2,5')
+  // Erst speichern lassen: Plus und Minus kurz nacheinander heben sich auf.
+  expect((await (await increased).json()).quantity).toBe(2.5)
+
+  // Veralteter Bildschirm: Der Bestand sinkt anderswo um 0,5, diese Seite zeigt
+  // noch 2,5. Minus zieht vom echten Bestand ab (2 - 1 = 1), statt 1,5 zu speichern.
+  const adjusted = page.waitForResponse(r => r.url().endsWith('/adjust'))
+  let elsewhere = false
+  await page.route('**/api/storage/items/*/adjust', async route => {
+    if (!elsewhere) {
+      elsewhere = true
+      const response = await route.fetch({ postData: JSON.stringify({ delta: -0.5 }) })
+      expect(response.ok()).toBe(true)
+    }
+    await route.continue()
+  })
+  await row.getByRole('button', { name: 'Menge verringern' }).click()
+  expect((await (await adjusted).json()).quantity).toBe(1)
+  await expect(row.getByTestId('item-quantity')).toHaveText('1')
+  await page.unroute('**/api/storage/items/*/adjust')
 
   // Komplett löschen (nicht nur Menge auf 0)
   await row.getByRole('button', { name: 'E2E Tomaten löschen' }).click()
