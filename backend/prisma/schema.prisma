@@ -336,6 +336,23 @@ model StorageAlertStatus {
   notifiedItemIds  String   @default("[]")
 }
 
+// Singleton (fixe id "singleton"): Stand der Eierbestand-Meldung an die
+// Huehner-App (services/egg-stock.js). bestand/stand sind der zuletzt
+// festgestellte Bestand und der Zeitpunkt seiner Aenderung (UTC, ms, immer
+// spaeter als der vorige), status: idle | pending | synced | rejected.
+model EggStockSync {
+  id            String    @id @default("singleton")
+  bestand       Int?
+  stand         DateTime?
+  status        String    @default("idle")
+  pendingSince  DateTime?
+  lastSuccessAt DateTime?
+  attemptAt     DateTime?
+  error         String?
+  requestId     String?
+  alertedAt     DateTime?
+}
+
 // Familien-Display: langlebige Zugangsschluessel fuer ein Wanddisplay (z. B.
 // Home Assistant). Getrennt von der normalen Anmeldung: ein Schluessel gehoert
 // keiner Person, laeuft nicht ab und darf ausschliesslich die /api/display-
