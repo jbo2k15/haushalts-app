@@ -2,14 +2,18 @@ import { Router } from 'express'
 import { requireAuth, requireAdmin } from '../middleware/auth.js'
 import * as storage from '../domain/storage.js'
 import { checkLowStockAlerts } from '../services/storage-alerts.js'
+import { triggerEggStockSync } from '../services/egg-stock.js'
 
 const router = Router()
 router.use(requireAuth)
 
 // Fire-and-forget: die HTTP-Antwort soll nicht auf den Push-Versand warten
 // (siehe storage-alerts.js-Kommentar zum event-getriebenen statt Cron-Ansatz).
+// Ebenso die Eierbestand-Meldung an die Hühner-App (egg-stock.js), falls
+// eingeschaltet; sie fasst rasche Änderungen selbst zusammen.
 function triggerLowStockCheck() {
   checkLowStockAlerts().catch(err => console.error('Vorrat: Fehler beim Knapp-Check:', err.message))
+  triggerEggStockSync()
 }
 
 router.get('/locations', async (req, res) => {
@@ -32,11 +36,15 @@ router.post('/locations', requireAdmin, async (req, res) => {
 })
 
 router.put('/locations/:id', requireAdmin, async (req, res) => {
-  res.json(await storage.renameLocation(req.params.id, req.body))
+  const location = await storage.renameLocation(req.params.id, req.body)
+  triggerEggStockSync()
+  res.json(location)
 })
 
 router.delete('/locations/:id', requireAdmin, async (req, res) => {
-  res.json(await storage.deleteLocation(req.params.id))
+  const result = await storage.deleteLocation(req.params.id)
+  triggerEggStockSync()
+  res.json(result)
 })
 
 router.post('/locations/reorder', requireAdmin, async (req, res) => {
@@ -53,7 +61,9 @@ router.put('/categories/:id', async (req, res) => {
 })
 
 router.delete('/categories/:id', async (req, res) => {
-  res.json(await storage.deleteCategory(req.params.id))
+  const result = await storage.deleteCategory(req.params.id)
+  triggerEggStockSync()
+  res.json(result)
 })
 
 router.post('/locations/:id/categories/reorder', async (req, res) => {
@@ -88,7 +98,9 @@ router.post('/items/:id/adjust', async (req, res) => {
 })
 
 router.delete('/items/:id', async (req, res) => {
-  res.json(await storage.deleteItem(req.params.id))
+  const result = await storage.deleteItem(req.params.id)
+  triggerEggStockSync()
+  res.json(result)
 })
 
 router.post('/categories/:id/items/reorder', async (req, res) => {

@@ -336,12 +336,45 @@ model StorageAlertStatus {
   notifiedItemIds  String   @default("[]")
 }
 
+// Singleton (fixe id "singleton"): Stand der Eierbestand-Meldung an die
+// Huehner-App (services/egg-stock.js). bestand/stand sind der zuletzt
+// festgestellte Bestand und der Zeitpunkt seiner Aenderung (UTC, ms, immer
+// spaeter als der vorige), status: idle | pending | synced | rejected.
+model EggStockSync {
+  id            String    @id @default("singleton")
+  bestand       Int?
+  stand         DateTime?
+  status        String    @default("idle")
+  pendingSince  DateTime?
+  lastSuccessAt DateTime?
+  attemptAt     DateTime?
+  error         String?
+  requestId     String?
+  alertedAt     DateTime?
+}
+
 // Familien-Display: langlebige Zugangsschluessel fuer ein Wanddisplay (z. B.
 // Home Assistant). Getrennt von der normalen Anmeldung: ein Schluessel gehoert
 // keiner Person, laeuft nicht ab und darf ausschliesslich die /api/display-
 // Endpunkte nutzen (siehe middleware/display.js). Gespeichert wird nur der
 // SHA-256-Hash; der Klartext wird genau einmal beim Anlegen angezeigt.
 // Widerrufen = Zeile loeschen.
+// Entnahmen aus dem Eierbestand über die Hühner-App (huhn-support #8,
+// services/egg-withdraw.js). Die Vorgangs-ID vergibt die Hühner-App; sie
+// bleibt hier ein Jahr als Sperre gegen Doppelbuchungen, die Buchungsdetails
+// (Menge, Bestand danach, Storno-Zeitpunkt) 90 Tage. Keine Personendaten.
+model EggWithdrawal {
+  vorgang     String    @id
+  status      String // gebucht | storniert | abgelehnt | gesperrt
+  menge       Int?
+  bestandNach Int?
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+  purgedAt    DateTime?
+
+  @@index([createdAt])
+}
+
 model DisplayToken {
   id         String    @id @default(uuid())
   name       String

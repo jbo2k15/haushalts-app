@@ -68,6 +68,7 @@ Wer abgehakt hat, wird nicht mitgeschickt.
 | `200` (ohne Inhalt) | Meldung gilt als bestätigt; die Quelle antwortet so auch, wenn der gemeldete Stand dort schon bestand |
 | `404` | endgültig abgelehnt (Termin unbekannt oder Schlüssel ohne Berechtigung): kein weiterer Versuch von selbst, Hinweis an die Admins; erneut senden nur von Hand |
 | `400`, `405`, `413`, `415` | endgültig abgelehnt (ungültige Anfrage, Methode, Größe, Medientyp): die unveränderte Anfrage wird nicht wiederholt, Hinweis an die Admins; Konfiguration oder Format prüfen, danach erneut senden von Hand |
+| `3xx` (Weiterleitung) | wird nicht verfolgt, weil der Schlüssel im Body steht; endgültig abgelehnt wie `404`. Adresse prüfen, danach erneut senden von Hand |
 | `429` oder jede Antwort mit `Retry-After` | alle Meldungen ruhen für die genannte Zeit, ohne Angabe 60 Minuten, höchstens 24 Stunden. Ein `503` aus der Anwendung der Quelle nennt mindestens 900 Sekunden |
 | jede andere Antwort (z. B. `503` ohne `Retry-After`), Zeitüberschreitung, Verbindungsfehler | neuer Versuch für diesen Dienst nach 15, 30, 60, 120 Minuten, danach alle 4 Stunden |
 

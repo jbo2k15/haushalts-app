@@ -15,6 +15,7 @@ import pausesRoutes from '../../src/routes/pauses.js'
 import fairnessRoutes from '../../src/routes/fairness.js'
 import displayRoutes from '../../src/routes/display.js'
 import dutyRoutes from '../../src/routes/duty.js'
+import eggWithdrawRoutes from '../../src/routes/egg-withdraw.js'
 
 // Rechte-Matrix: JEDE Route der API muss hier bewusst einer Schutzstufe
 // zugeordnet sein, und der Test prüft das tatsächliche Verhalten dagegen.
@@ -25,6 +26,8 @@ import dutyRoutes from '../../src/routes/duty.js'
 //   ADMIN  - nur Admins
 //   DISPLAY - Wanddisplay: eigener Display-Schlüssel statt Nutzerkonto, und
 //             nur bei DISPLAY_API_ENABLED=true (sonst 404)
+//   PARTNER - Hühner-App: eigener Entnahme-Schlüssel statt Nutzerkonto, und
+//             nur bei EGG_WITHDRAW_ENABLED=true (sonst 404)
 //
 // Eine neue Route ohne Eintrag lässt den Test fehlschlagen ("nicht
 // klassifiziert") - so kann kein Endpunkt versehentlich ungeschützt oder mit
@@ -138,6 +141,10 @@ const MATRIX = {
   // ── /api/duty (Dienstplan-Kalender: Meldestatus) ───────────────────────────
   'GET /api/duty/status': 'ADMIN',
   'POST /api/duty/:id/resend': 'ADMIN',
+
+  // ── /api/partner/eier (Eier-Entnahmen der Hühner-App) ──────────────────────
+  'POST /api/partner/eier/entnahmen': 'PARTNER',
+  'POST /api/partner/eier/entnahmen/:vorgang/storno': 'PARTNER',
 }
 
 // Muss app.js entsprechen - wird unten gegen die echte App geprüft.
@@ -153,6 +160,7 @@ const MOUNTS = [
   ['/api/fairness', fairnessRoutes],
   ['/api/display', displayRoutes],
   ['/api/duty', dutyRoutes],
+  ['/api/partner/eier', eggWithdrawRoutes],
 ]
 
 const app = createApp()
@@ -309,6 +317,22 @@ describe('Rechte-Matrix: Verhalten', () => {
     expect(byLevel('DISPLAY').length).toBeGreaterThan(0)
     const wrong = []
     for (const r of byLevel('DISPLAY')) {
+      for (const headers of [{}, authHeader(admin.id)]) {
+        const status = await call(r, headers)
+        if (status !== 404) wrong.push(`${r} → ${status}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('Partner-Routen: ohne Hauptschalter 404, auch für angemeldete Admins', async () => {
+    // In der Testumgebung ist EGG_WITHDRAW_ENABLED nicht gesetzt. Das Verhalten
+    // mit eingeschalteter Schnittstelle prüft tests/routes/egg-withdraw.test.js.
+    expect(process.env.EGG_WITHDRAW_ENABLED).toBeUndefined()
+    const admin = await createUser({ role: 'admin' })
+    expect(byLevel('PARTNER').length).toBe(2)
+    const wrong = []
+    for (const r of byLevel('PARTNER')) {
       for (const headers of [{}, authHeader(admin.id)]) {
         const status = await call(r, headers)
         if (status !== 404) wrong.push(`${r} → ${status}`)
