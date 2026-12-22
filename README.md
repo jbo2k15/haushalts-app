@@ -92,6 +92,8 @@ Alle Werte in `.env` ausfüllen:
 | `EGG_STOCK_ITEM_ID` | ID des Vorrats-Artikels, dessen Bestand gemeldet wird (Pflicht, wenn `EGG_STOCK_URL` gesetzt ist) |
 | `EGG_STOCK_LOCATION` | Lagerort, in dem der Artikel liegen muss (optional, Default `Garage`); liegt er woanders, wird nichts gemeldet |
 | `EGG_STOCK_RESERVE` | Eigenbedarf, der vor dem Melden vom Bestand abgezogen wird (optional, ganze Zahl ab 0, Default `0`). Gemeldet wird Bestand minus Reserve, nie unter 0; ein ungültiger Wert schaltet die Meldung ab |
+| `EGG_WITHDRAW_ENABLED` | Hauptschalter für die Entnahme-Schnittstelle der Hühner-App (optional). Nur mit `true` ist `/api/partner/eier` erreichbar, sonst antwortet es mit 404. Vertrag und Grenzen: [`SCHNITTSTELLE-EIERBESTAND.md`](SCHNITTSTELLE-EIERBESTAND.md), Abschnitt 6 |
+| `EGG_WITHDRAW_KEY_SHA256` | SHA-256 des Entnahme-Schlüssels (64 Hex-Zeichen), nie der Schlüssel selbst. Erzeugen mit `docker compose exec backend node src/scripts/egg-withdraw-key.js`; fehlt der Wert oder ist er ungültig, bleibt die Schnittstelle aus |
 | `DUTY_FETCH_MINUTES` | Abstand der Kalenderabrufe tagsüber (7–22 Uhr) in Minuten: `15`, `30` oder `60` (optional, Default `15`); nachts wird unabhängig davon nur um 0 und 6 Uhr abgerufen |
 | `DUTY_ICAL_LABEL` | Vorsatz im Aufgabentitel, z. B. `Hühner` → „Hühner: Futter runterlassen“ (optional) |
 | `WEATHER_LAT` / `WEATHER_LON` | Koordinaten des Haushalts für die Regenmessung (optional — ohne diese Werte bleibt die Wetterabhängigkeit inaktiv) |

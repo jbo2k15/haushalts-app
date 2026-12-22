@@ -118,9 +118,10 @@ export function eggStockConfig() {
 }
 
 // Verfügbarer Bestand (Bestand des Artikels minus Reserve, nie unter 0) als
-// ganze Zahl, oder { unknown: Grund }.
-export async function readEggStock(config) {
-  const item = await prisma.storageItem.findUnique({ where: { id: config.itemId }, include: { location: true } })
+// ganze Zahl, oder { unknown: Grund }. db: Prisma-Client oder eine laufende
+// Transaktion (Entnahmen, egg-withdraw.js).
+export async function readEggStock(config, db = prisma) {
+  const item = await db.storageItem.findUnique({ where: { id: config.itemId }, include: { location: true } })
   if (!item) return { unknown: 'Artikel aus EGG_STOCK_ITEM_ID nicht gefunden' }
   if (item.location.name.trim().toLowerCase() !== config.location.toLowerCase()) {
     return { unknown: `Artikel liegt nicht im Lagerort „${config.location}“` }
@@ -175,6 +176,48 @@ async function failureDetail(res, config) {
   return ` | ${parts.join(' | ')}`
 }
 
+// Merkt einen geänderten Bestand als ausstehende Meldung vor und vergibt den
+// zugehörigen stand.
+async function recordChange(state, bestand, now) {
+  // stand immer später als der zuletzt gesendete, auch wenn die Uhr
+  // zurückspringt oder zwei Änderungen in dieselbe Millisekunde fallen.
+  const previous = state.stand ? state.stand.getTime() : 0
+  const stand = new Date(Math.max(now.getTime(), previous + 1))
+  const fresh = state.status !== 'pending' || !state.pendingSince
+  failures = 0
+  nextAt = 0
+  return prisma.eggStockSync.update({
+    where: { id: ID },
+    data: {
+      bestand,
+      stand,
+      status: 'pending',
+      ...(fresh ? { pendingSince: now, error: null, requestId: null } : {}),
+      // Nach einer Ablehnung nicht bei jeder Änderung erneut benachrichtigen.
+      ...(fresh && state.status !== 'rejected' ? { alertedAt: null } : {}),
+    },
+  })
+}
+
+// Aktueller verfügbarer Bestand samt zugehörigem stand - dieselben Werte, die
+// die nächste Bestandsmeldung trägt. Für die Antworten der Entnahme-
+// Schnittstelle (egg-withdraw.js): Eine dort gebuchte Änderung bekommt ihren
+// stand hier sofort, die Meldung selbst folgt über triggerEggStockSync().
+// config braucht nur itemId, location und reserve; ob Meldungen eingeschaltet
+// sind, spielt keine Rolle. Läuft in derselben Reihe wie syncEggStock().
+// Ergebnis: { bestand, stand } oder { unknown: Grund }.
+export function currentEggStock(config) {
+  const run = chain.then(async () => {
+    const current = await readEggStock(config)
+    if (current.unknown) return current
+    let state = await prisma.eggStockSync.upsert({ where: { id: ID }, update: {}, create: { id: ID } })
+    if (state.bestand !== current.bestand) state = await recordChange(state, current.bestand, new Date())
+    return { bestand: state.bestand, stand: state.stand }
+  })
+  chain = run.catch(() => {})
+  return run
+}
+
 // Stellt den aktuellen Bestand fest, merkt eine Änderung oder ein fälliges
 // Lebenszeichen vor und sendet, wenn etwas aussteht. Aufrufe laufen
 // nacheinander, nie gleichzeitig. Ergebnis: off | unknown | idle | waiting |
@@ -200,24 +243,7 @@ async function syncOnce({ immediate }) {
   let state = await prisma.eggStockSync.upsert({ where: { id: ID }, update: {}, create: { id: ID } })
 
   if (state.bestand !== current.bestand) {
-    // stand immer später als der zuletzt gesendete, auch wenn die Uhr
-    // zurückspringt oder zwei Änderungen in dieselbe Millisekunde fallen.
-    const previous = state.stand ? state.stand.getTime() : 0
-    const stand = new Date(Math.max(now.getTime(), previous + 1))
-    const fresh = state.status !== 'pending' || !state.pendingSince
-    state = await prisma.eggStockSync.update({
-      where: { id: ID },
-      data: {
-        bestand: current.bestand,
-        stand,
-        status: 'pending',
-        ...(fresh ? { pendingSince: now, error: null, requestId: null } : {}),
-        // Nach einer Ablehnung nicht bei jeder Änderung erneut benachrichtigen.
-        ...(fresh && state.status !== 'rejected' ? { alertedAt: null } : {}),
-      },
-    })
-    failures = 0
-    nextAt = 0
+    state = await recordChange(state, current.bestand, now)
     immediate = true
   } else if (state.status === 'synced' && (!state.lastSuccessAt || now - state.lastSuccessAt >= HEARTBEAT_MS)) {
     state = await prisma.eggStockSync.update({ where: { id: ID }, data: { status: 'pending', pendingSince: now, alertedAt: null } })

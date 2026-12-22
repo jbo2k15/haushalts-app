@@ -6,6 +6,7 @@ import { syncDutyCalendar } from './duty-calendar.js'
 import { dutyFetchCrons, DUTY_MORNING_CRON, isDutyFetchMinute } from './duty-schedule.js'
 import { retryPendingDutyPushes } from './duty-done.js'
 import { syncEggStock, initEggStockSync } from './egg-stock.js'
+import { purgeEggWithdrawals } from './egg-withdraw.js'
 import { sendDutyReminders } from './duty-reminder.js'
 import { checkWeatherDependentTasks } from './weather.js'
 import { todayString, twoDaysAgoString, currentWeekStart, currentMonthStart, dateToISO, dateStringInBerlin, addDaysToDateString, mondayOnOrBefore, addMonthsToMonthString, compareMonthStrings } from '../lib/dates.js'
@@ -549,6 +550,7 @@ export function startScheduler() {
     for (const [name, job] of [
       ['cleanupExpiredTokens', cleanupExpiredTokens],
       ['cleanupUnapprovedUsers', cleanupUnapprovedUsers],
+      ['purgeEggWithdrawals', () => purgeEggWithdrawals()],
       ['expireDailyTasks', expireDailyTasks],
       ['expireWeeklyTasks', expireWeeklyTasks],
       ['expireMonthlyTasks', expireMonthlyTasks],

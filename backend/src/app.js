@@ -14,6 +14,7 @@ import pausesRoutes from './routes/pauses.js'
 import fairnessRoutes from './routes/fairness.js' // Fairness-Statistik
 import displayRoutes from './routes/display.js' // Familien-Display
 import dutyRoutes from './routes/duty.js' // Dienstplan-Kalender: Meldestatus
+import eggWithdrawRoutes from './routes/egg-withdraw.js' // Eier-Entnahmen der Hühner-App
 import { requireAuth } from './middleware/auth.js'
 import { addSSEClient, removeSSEClient } from './lib/sse.js'
 import { issueTicket, consumeTicket } from './lib/sseTickets.js'
@@ -41,6 +42,12 @@ export function createApp() {
   }))
   app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }))
   app.use(cookieParser())
+
+  // Eier-Entnahmen der Hühner-App: eigener Schlüssel, eigenes Limit, eigener
+  // JSON-Parser mit 1 KB - deshalb vor dem allgemeinen Parser eingehängt.
+  // Ohne EGG_WITHDRAW_ENABLED=true antwortet der Router mit 404.
+  app.use('/api/partner/eier', eggWithdrawRoutes)
+
   app.use(express.json({ limit: '100kb' }))
 
   // Rate limiting — disabled in tests to avoid interference
