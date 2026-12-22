@@ -89,6 +89,14 @@ router.patch('/items/:id/quantity', async (req, res) => {
   res.json(item)
 })
 
+// Plus/Minus: schickt die Aenderung statt der neuen Menge, damit ein veralteter
+// Stand auf dem Bildschirm keine zwischenzeitliche Aenderung ueberschreibt.
+router.post('/items/:id/adjust', async (req, res) => {
+  const item = await storage.adjustItemQuantity(req.params.id, req.body.delta)
+  triggerLowStockCheck()
+  res.json(item)
+})
+
 router.delete('/items/:id', async (req, res) => {
   const result = await storage.deleteItem(req.params.id)
   triggerEggStockSync()

@@ -120,6 +120,58 @@ describe('Kategorien + Artikel — offen für alle Haushaltsmitglieder', () => {
   })
 })
 
+describe('POST /api/storage/items/:id/adjust (Plus/Minus)', () => {
+  async function setup(quantity) {
+    const admin = await createUser({ role: 'admin' })
+    const { category } = await setupLocationWithCategory(admin)
+    const item = (await request(app).post(`/api/storage/categories/${category.id}/items`).set(authHeader(admin.id)).send({ name: 'Eier', quantity })).body
+    const adjust = delta => request(app).post(`/api/storage/items/${item.id}/adjust`).set(authHeader(admin.id)).send({ delta })
+    return { admin, item, adjust }
+  }
+
+  it('rechnet mit dem aktuellen Bestand, nicht mit dem auf dem Bildschirm', async () => {
+    const { item, adjust } = await setup(20)
+    // Inzwischen hat jemand anders 6 entnommen; dieses Gerät zeigt noch 20.
+    await prisma.storageItem.update({ where: { id: item.id }, data: { quantity: 14 } })
+    const res = await adjust(-1)
+    expect(res.status).toBe(200)
+    expect(res.body.quantity).toBe(13)
+  })
+
+  it('verliert bei gleichzeitigen Änderungen keine', async () => {
+    const { item, adjust } = await setup(20)
+    const results = await Promise.all([-1, -2, -3, 1, -1, -4].map(adjust))
+    expect(results.every(r => r.status === 200)).toBe(true)
+    expect((await prisma.storageItem.findUnique({ where: { id: item.id } })).quantity).toBe(10)
+  })
+
+  it('fällt nie unter 0 und rundet Kommazahlen', async () => {
+    const { adjust } = await setup(0.3)
+    expect((await adjust(-0.1)).body.quantity).toBe(0.2)
+    expect((await adjust(-1)).body.quantity).toBe(0)
+  })
+
+  it('lehnt ungültige Änderungen, zu große Mengen und unbekannte Artikel ab', async () => {
+    const { admin, item, adjust } = await setup(2)
+    for (const delta of [0, '1', null, undefined, 100000]) expect((await adjust(delta)).status).toBe(400)
+    expect((await prisma.storageItem.findUnique({ where: { id: item.id } })).quantity).toBe(2)
+    const missing = await request(app).post('/api/storage/items/00000000-0000-4000-8000-000000000000/adjust').set(authHeader(admin.id)).send({ delta: 1 })
+    expect(missing.status).toBe(404)
+  })
+})
+
+describe('PUT /api/storage/items/:id', () => {
+  it('lässt den Bestand unverändert, wenn keine Menge mitkommt', async () => {
+    const admin = await createUser({ role: 'admin' })
+    const { category } = await setupLocationWithCategory(admin)
+    const item = (await request(app).post(`/api/storage/categories/${category.id}/items`).set(authHeader(admin.id)).send({ name: 'Eier', quantity: 20 })).body
+    await prisma.storageItem.update({ where: { id: item.id }, data: { quantity: 14 } })
+    const res = await request(app).put(`/api/storage/items/${item.id}`).set(authHeader(admin.id)).send({ name: 'Hühnereier', unit: 'Stück', minQuantity: null })
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ name: 'Hühnereier', quantity: 14 })
+  })
+})
+
 describe('GET /api/storage/low-stock', () => {
   it('zeigt einen Artikel nach dem Setzen der Menge auf 0 als knapp', async () => {
     const admin = await createUser({ role: 'admin' })

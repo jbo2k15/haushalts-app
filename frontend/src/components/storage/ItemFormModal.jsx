@@ -28,15 +28,18 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
     if (Number.isNaN(parsedMin)) { setError('Mindestmenge bitte als Zahl angeben, z. B. 1 oder 0,5'); return }
     const payload = {
       name: name.trim(),
-      quantity: parsedQuantity,
       unit: unit.trim() || null,
       minQuantity: parsedMin,
     }
     try {
       if (item) {
+        // Menge nur mitschicken, wenn sie hier geaendert wurde. Sonst wuerde
+        // z. B. ein Umbenennen den Bestand auf den Stand beim Oeffnen
+        // zuruecksetzen und zwischenzeitliche Entnahmen verlieren.
+        if (parsedQuantity !== item.quantity) payload.quantity = parsedQuantity
         await api.put(`/storage/items/${item.id}`, { ...payload, categoryId: selectedCategoryId })
       } else {
-        await api.post(`/storage/categories/${selectedCategoryId}/items`, payload)
+        await api.post(`/storage/categories/${selectedCategoryId}/items`, { ...payload, quantity: parsedQuantity })
       }
       await onSaved()
     } catch (err) {

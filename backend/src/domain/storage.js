@@ -210,33 +210,38 @@ export async function setQuantity(id, quantity) {
   return prisma.storageItem.update({ where: { id }, data: { quantity: normalizeQuantity(quantity) } })
 }
 
+// Bestand um delta aendern, in EINER Datenbank-Anweisung: Gerechnet wird mit dem
+// Wert, der beim Schreiben gilt, nicht mit einem vorher gelesenen. Aendern zwei
+// Seiten gleichzeitig (App, Display), zaehlen so beide Aenderungen. Nie unter 0,
+// gerundet wie normalizeQuantity.
+async function changeQuantityBy(id, delta) {
+  const changed = await prisma.$executeRaw`
+    UPDATE "StorageItem" SET "quantity" = MAX(0, ROUND("quantity" + ${delta}, 2))
+    WHERE "id" = ${id} AND ROUND("quantity" + ${delta}, 2) <= ${MAX_QUANTITY}`
+  const item = await prisma.storageItem.findUnique({ where: { id } })
+  if (!item) throw httpError(404, 'Artikel nicht gefunden')
+  if (changed === 0) throw httpError(400, QUANTITY_ERROR)
+  return item
+}
+
 // Familien-Display: Bestand um eine Menge erhoehen (z. B. nach dem Einkauf),
-// ohne den aktuellen Stand kennen zu muessen. Nur Erhoehen - Verbrauch und
-// freies Setzen bleiben der App vorbehalten (setQuantity).
+// ohne den aktuellen Stand kennen zu muessen. Nur Erhoehen.
 export async function restockItem(id, amount = 1) {
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > MAX_QUANTITY) {
     throw httpError(400, 'Menge muss eine Zahl größer 0 sein')
   }
-  const item = await prisma.storageItem.findUnique({ where: { id } })
-  if (!item) throw httpError(404, 'Artikel nicht gefunden')
-  const quantity = normalizeQuantity(item.quantity + amount)
-  if (quantity > MAX_QUANTITY) throw httpError(400, QUANTITY_ERROR)
-  return prisma.storageItem.update({ where: { id }, data: { quantity } })
+  return changeQuantityBy(id, amount)
 }
 
-// Familien-Display: Bestand um delta aendern (positiv = auffuellen, negativ =
-// verbrauchen), ohne den aktuellen Stand kennen zu muessen. Faellt der Bestand
-// rechnerisch unter 0, wird er auf 0 gesetzt - ein zu haeufiger Tipp auf
-// "Minus" soll keinen Fehler ausloesen.
+// Plus/Minus in der App und am Familien-Display: Bestand um delta aendern
+// (positiv = auffuellen, negativ = verbrauchen), ohne den aktuellen Stand kennen
+// zu muessen. Faellt der Bestand rechnerisch unter 0, wird er auf 0 gesetzt -
+// ein zu haeufiger Tipp auf "Minus" soll keinen Fehler ausloesen.
 export async function adjustItemQuantity(id, delta) {
   if (typeof delta !== 'number' || !Number.isFinite(delta) || delta === 0 || Math.abs(delta) > MAX_QUANTITY) {
     throw httpError(400, 'Änderung muss eine Zahl ungleich 0 sein')
   }
-  const item = await prisma.storageItem.findUnique({ where: { id } })
-  if (!item) throw httpError(404, 'Artikel nicht gefunden')
-  const quantity = Math.max(0, normalizeQuantity(item.quantity + delta))
-  if (quantity > MAX_QUANTITY) throw httpError(400, QUANTITY_ERROR)
-  return prisma.storageItem.update({ where: { id }, data: { quantity } })
+  return changeQuantityBy(id, delta)
 }
 
 export async function deleteItem(id) {

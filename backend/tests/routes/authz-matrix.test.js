@@ -104,6 +104,7 @@ const MATRIX = {
   'POST /api/storage/categories/:id/items': 'USER',
   'PUT /api/storage/items/:id': 'USER',
   'PATCH /api/storage/items/:id/quantity': 'USER',
+  'POST /api/storage/items/:id/adjust': 'USER',
   'DELETE /api/storage/items/:id': 'USER',
   'POST /api/storage/categories/:id/items/reorder': 'USER',
 

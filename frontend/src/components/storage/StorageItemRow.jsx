@@ -19,54 +19,67 @@ function quantityClass(quantity, minQuantity) {
 // innerhalb eines dnd-kit SortableContext) verwendet.
 export default function StorageItemRow({ item, defaultMinQuantity, onChanged, onEdit, dragHandleProps, setNodeRef, style }) {
   const dialog = useDialog()
-  // Optimistisches Override, solange Aenderungen noch nicht gespeichert sind -
+  // Optimistische Anzeige, solange Aenderungen noch nicht gespeichert sind -
   // kein dauerhafter lokaler Mengen-State. item.quantity bleibt sonst die
   // alleinige Wahrheitsquelle, auch wenn sich derselbe Artikel anderswo
   // aendert (z.B. Abhaken in der Einkaufsliste).
   //
-  // Schnelles Tippen auf +/-: jeder Tipp zaehlt sofort auf dem angezeigten
-  // Wert weiter (targetRef), gespeichert wird gebuendelt erst nach einer
-  // kurzen Pause und immer nur eine Anfrage gleichzeitig. Vorher schickte
-  // jeder Tipp eine eigene Anfrage, und deren Antworten setzten die Anzeige
-  // zwischendurch auf einen alten Stand zurueck - Tipps gingen verloren.
-  const [pendingQuantity, setPendingQuantity] = useState(null)
-  const quantity = pendingQuantity ?? item.quantity
+  // Gespeichert wird die AENDERUNG (delta), nicht die angezeigte Menge: Zeigt
+  // dieses Geraet noch 20, obwohl inzwischen 6 entnommen wurden, macht ein Tipp
+  // auf Minus daraus 13 und nicht 19. Der Server rechnet und antwortet mit dem
+  // echten Bestand, den die Zeile danach zeigt.
+  //
+  // Schnelles Tippen auf +/-: jeder Tipp zaehlt sofort in der Anzeige weiter
+  // (shownRef), gesendet wird gebuendelt erst nach einer kurzen Pause und immer
+  // nur eine Anfrage gleichzeitig.
+  const [shownQuantity, setShownQuantity] = useState(null)
+  const quantity = shownQuantity ?? item.quantity
   const minQuantity = item.minQuantity ?? defaultMinQuantity
-  const targetRef = useRef(null)
+  const shownRef = useRef(null)
+  const unsentRef = useRef(0)
   const timerRef = useRef(null)
   const inFlightRef = useRef(false)
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
 
+  // Rundung verhindert Float-Reste (0,3 - 0,1).
+  const round = value => Math.round(value * 100) / 100
+
+  function show(value) {
+    shownRef.current = value
+    setShownQuantity(value)
+  }
+
   async function flush() {
     clearTimeout(timerRef.current)
     timerRef.current = null
-    if (inFlightRef.current || targetRef.current == null) return
-    const value = targetRef.current
+    if (inFlightRef.current) return
+    const delta = unsentRef.current
+    // Plus und Minus haben sich aufgehoben: nichts zu speichern.
+    if (delta === 0) { show(null); return }
+    unsentRef.current = 0
     inFlightRef.current = true
     try {
-      await api.patch(`/storage/items/${item.id}/quantity`, { quantity: value })
+      const saved = await api.post(`/storage/items/${item.id}/adjust`, { delta })
+      show(Math.max(0, round(saved.quantity + unsentRef.current)))
     } catch {
-      targetRef.current = null
-      setPendingQuantity(null)
+      unsentRef.current = 0
+      show(null)
     } finally {
       inFlightRef.current = false
     }
-    // Waehrend der Anfrage weiter getippt: den neuesten Stand nachschicken.
-    if (targetRef.current != null && targetRef.current !== value) return flush()
+    // Waehrend der Anfrage weiter getippt: den Rest nachschicken.
+    if (unsentRef.current !== 0) return flush()
     await onChangedRef.current()
-    if (targetRef.current === value) {
-      targetRef.current = null
-      setPendingQuantity(null)
-    }
+    if (unsentRef.current === 0 && !inFlightRef.current && !timerRef.current) show(null)
   }
 
-  function changeQuantity(delta) {
-    const base = targetRef.current ?? item.quantity
-    // +/- bleibt bei ganzen Schritten; Rundung verhindert Float-Reste (0,5 - 1 -> 0).
-    const next = Math.max(0, Math.round((base + delta) * 100) / 100)
-    targetRef.current = next
-    setPendingQuantity(next)
+  function changeQuantity(step) {
+    const base = shownRef.current ?? item.quantity
+    const next = Math.max(0, round(base + step))
+    // Bei 0 ist Minus wirkungslos; bei 0,5 zaehlt es nur 0,5.
+    unsentRef.current = round(unsentRef.current + next - base)
+    show(next)
     clearTimeout(timerRef.current)
     timerRef.current = setTimeout(flush, 350)
   }
@@ -77,7 +90,7 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   function handleEdit() {
     // Dialog mit der angezeigten (ggf. noch nicht gespeicherten) Menge oeffnen
     // und die offene Aenderung sofort senden.
-    const shown = targetRef.current
+    const shown = shownRef.current
     if (timerRef.current) flush()
     onEdit(shown != null ? { quantity: shown } : undefined)
   }
