@@ -1,7 +1,13 @@
 import { execSync } from 'child_process'
 import { existsSync, unlinkSync } from 'fs'
+import { buildDbFromMigrations, dbFromMigrationsRequested } from '../scripts/db-from-migrations.js'
 
 export function setup() {
+  // Ohne Prisma-CLI (siehe scripts/db-from-migrations.js): DB_FROM_MIGRATIONS=1
+  if (dbFromMigrationsRequested()) {
+    buildDbFromMigrations('./test.db')
+    return
+  }
   if (existsSync('./test.db')) unlinkSync('./test.db')
   execSync('npx prisma db push --force-reset --url file:./test.db', {
     stdio: 'inherit',
