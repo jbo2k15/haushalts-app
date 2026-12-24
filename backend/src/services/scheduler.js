@@ -123,7 +123,7 @@ export async function expireDailyTasks() {
   )
 }
 
-async function expireWeeklyTasks() {
+export async function expireWeeklyTasks() {
   const now = new Date()
   if (now.getDay() !== 1) return
 
