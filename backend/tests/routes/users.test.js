@@ -495,6 +495,21 @@ describe('DELETE /api/users/push-subscription', () => {
     const sub = await prisma.pushSubscription.findUnique({ where: { endpoint: 'https://push.example.com/owner' } })
     expect(sub).not.toBeNull()
   })
+
+  it.each([
+    ['ohne Endpoint', {}],
+    ['mit leerem Endpoint', { endpoint: '' }],
+    ['mit Endpoint als Liste', { endpoint: ['https://push.example.com/handy'] }],
+  ])('lehnt eine Abmeldung %s ab und lässt alle eigenen Geräte angemeldet', async (_label, body) => {
+    // Regression: Ohne Endpoint fiel der Filter weg, und eine einzige Anfrage
+    // meldete Push auf ALLEN Geräten des Kontos ab.
+    const user = await createUser()
+    await prisma.pushSubscription.create({ data: { userId: user.id, endpoint: 'https://push.example.com/handy', p256dh: 'k', auth: 'a' } })
+    await prisma.pushSubscription.create({ data: { userId: user.id, endpoint: 'https://push.example.com/tablet', p256dh: 'k', auth: 'a' } })
+    const res = await request(app).delete('/api/users/push-subscription').set(authHeader(user.id)).send(body)
+    expect(res.status).toBe(400)
+    expect(await prisma.pushSubscription.count({ where: { userId: user.id } })).toBe(2)
+  })
 })
 
 describe('PUT /api/users/registration', () => {

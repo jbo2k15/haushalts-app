@@ -10,7 +10,7 @@ const router = Router()
 
 router.put('/me', requireAuth, async (req, res) => {
   const { name } = req.body
-  if (!name?.trim()) return res.status(400).json({ error: 'Name darf nicht leer sein' })
+  if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Name darf nicht leer sein' })
   if (name.trim().length > 100) return res.status(400).json({ error: 'Name darf maximal 100 Zeichen haben' })
   const updated = await prisma.user.update({
     where: { id: req.user.id },
@@ -144,6 +144,9 @@ router.post('/push-subscription', requireAuth, async (req, res) => {
 
 router.delete('/push-subscription', requireAuth, async (req, res) => {
   const { endpoint } = req.body
+  // Ohne diese Prüfung wäre `endpoint` undefined, Prisma ließe den Filter weg
+  // und die Anfrage würde ALLE eigenen Push-Anmeldungen (alle Geräte) löschen.
+  if (typeof endpoint !== 'string' || !endpoint) return res.status(400).json({ error: 'Ungültiger Endpoint' })
   await prisma.pushSubscription.deleteMany({ where: { endpoint, userId: req.user.id } })
   res.json({ message: 'Subscription entfernt' })
 })

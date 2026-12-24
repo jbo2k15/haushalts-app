@@ -49,6 +49,13 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',
+    // Wo Playwright seinen eigenen Browser nicht herunterladen kann (z. B.
+    // Claude-Code-Sitzungen in der Cloud), einen vorhandenen Chrome nutzen:
+    // PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome. Ohne die Variable bleibt
+    // alles beim mitgelieferten Chromium (CI, lokaler Lauf).
+    ...(process.env.PLAYWRIGHT_CHROME_PATH
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH, args: ['--no-sandbox'] } }
+      : {}),
   },
   webServer: [
     {

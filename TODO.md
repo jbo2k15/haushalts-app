@@ -2,6 +2,10 @@
 
 ## Sicherheit / Wartung
 
+- [x] **Fehlende oder falsch typisierte Eingaben antworten mit 400/401 statt 500 (2026-12-25)** — Anlass: Durchsicht der App. Anfragen ohne Inhalt liefen in Express 5 mit `req.body === undefined` bis in die Routen und endeten als Serverfehler, bei Anmeldung, „Passwort vergessen“ und „Passwort zurücksetzen“ sogar ohne Anmeldung auslösbar (kein Datenabfluss, aber Fehlerzeilen im Log). Jetzt: leerer Inhalt wird zentral zu `{}`, Name und neues Passwort werden auf Text geprüft. Außerdem löschte `DELETE /api/users/push-subscription` ohne `endpoint` alle eigenen Push-Anmeldungen; das wird jetzt mit 400 abgelehnt. Festgehalten in `backend/tests/routes/malformed-input.test.js`.
+- [x] **Verfall von Wochenaufgaben hat jetzt eigene Tests (2026-12-25)** — `expireWeeklyTasks` wurde bisher von keinem Test ausgeführt (täglich, monatlich und einmalig hatten welche). Neu: `backend/tests/services/scheduler-expire-weekly.test.js`, inklusive Pausenregeln.
+- [x] **`CLAUDE.md` und Prüf-Skill `/verify` (2026-12-25)** — Projektregeln für Claude stehen jetzt im Repository statt nur in Chat-Verläufen. Der Skill beschreibt die Selbstprüfung vor jedem „fertig“. Damit die Tests auch dort laufen, wo sich Prisma-Engine und Chromium nicht laden lassen, gibt es die Schalter `DB_FROM_MIGRATIONS=1` und `PLAYWRIGHT_CHROME_PATH` (siehe README, Abschnitt Tests).
+
 
 
 - [x] **Cloudflare-WAF-Regeln für den Login — umgesetzt 2026-11-06** — Anlass: `[SECURITY]`-Alert (≥ 20 Login-Fehlversuche/h, Scanner-Traffic, kein Konto gesperrt). App-seitig: echte Client-IP hinter dem Tunnel (`frontend/nginx.conf`, `real_ip_header CF-Connecting-IP`), Rate-Limit pro IP, Fehlversuche mit IP + maskierter E-Mail im Log. Im Cloudflare-Dashboard (Nutzer selbst angelegt, An-/Abmelden danach getestet):
