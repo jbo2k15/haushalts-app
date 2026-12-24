@@ -35,7 +35,10 @@ function isValidEmail(email) {
 }
 
 function validatePassword(pw) {
-  if (!pw || pw.length < 10) return 'Passwort muss mindestens 10 Zeichen haben'
+  // Typprüfung zuerst: Eine Liste oder ein Objekt hätte ebenfalls eine Länge
+  // bzw. ließe sich von den Regex-Tests in Text umwandeln und käme so bis zu
+  // bcrypt.hash(), das dann mit einem 500 abbricht.
+  if (typeof pw !== 'string' || pw.length < 10) return 'Passwort muss mindestens 10 Zeichen haben'
   if (pw.length > 64) return 'Passwort darf maximal 64 Zeichen haben'
   if (!/[A-Z]/.test(pw)) return 'Passwort muss mindestens einen Großbuchstaben enthalten'
   if (!/[a-z]/.test(pw)) return 'Passwort muss mindestens einen Kleinbuchstaben enthalten'

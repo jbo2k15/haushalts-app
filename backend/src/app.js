@@ -42,6 +42,15 @@ export function createApp() {
   app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }))
   app.use(cookieParser())
   app.use(express.json({ limit: '100kb' }))
+  // Express 5 lässt req.body auf undefined, wenn eine Anfrage keinen (JSON-)
+  // Inhalt mitbringt. Routen, die `const { x } = req.body` schreiben, würden
+  // dann mit einem TypeError und damit 500 antworten statt mit ihrer eigenen
+  // 400/401-Prüfung. Ein leeres Objekt lässt jede Route ihre Felder selbst
+  // als "fehlt" erkennen.
+  app.use((req, _res, next) => {
+    if (req.body === undefined) req.body = {}
+    next()
+  })
 
   // Rate limiting — disabled in tests to avoid interference
   if (process.env.NODE_ENV !== 'test') {
