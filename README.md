@@ -167,6 +167,15 @@ npm run test:e2e
 
 Der E2E-Test startet automatisch einen eigenen Backend- (Port 3101) und Frontend-Preview-Server (Port 4173) gegen eine isolierte Wegwerf-Datenbank (`backend/e2e.db`) — keine Auswirkung auf die eigentliche Entwicklungs- oder Produktions-Datenbank.
 
+**Ohne Prisma-CLI und ohne Playwright-Browser** (z. B. in einer abgeschotteten Umgebung, in der sich die Prisma-Engine oder Chromium nicht herunterladen lassen) gibt es zwei Schalter:
+
+| Variable | Wirkung |
+|---|---|
+| `DB_FROM_MIGRATIONS=1` | Backend- und E2E-Tests bauen ihre Wegwerf-Datenbank direkt aus `backend/prisma/migrations/` statt mit `prisma db push`. Prüft nebenbei, dass Schema und Migrationen zusammenpassen. |
+| `PLAYWRIGHT_CHROME_PATH=/pfad/zu/chrome` | Playwright nutzt einen vorhandenen Chrome statt des mitgelieferten Chromium. |
+
+CI und normaler lokaler Lauf nutzen beide Schalter nicht.
+
 ---
 
 ## Datenbank-Backup
