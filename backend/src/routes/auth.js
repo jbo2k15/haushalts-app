@@ -25,11 +25,15 @@ const COOKIE_OPTS = {
   path: '/api/auth',
 }
 
-// Das Sitzungs-Cookie lesen nur /refresh und /logout. Alle anderen Routen der
+// Das Sitzungs-Cookie lesen nur /refresh und /logout; alle anderen Routen der
 // App bekommen gar keine Cookies zu sehen und können sich deshalb auch nicht
-// versehentlich darauf verlassen: Eine fremde Seite kann einem Browser zwar
-// Cookies mitgeben lassen, aber keinen Authorization-Kopf setzen. Gegen das
-// Mitschicken von fremden Seiten ist das Cookie zusätzlich SameSite=Strict.
+// versehentlich darauf verlassen. Angemeldet ist dort, wer das Token im
+// Authorization-Kopf mitschickt, und das kennt eine andere Seite nicht.
+// Für die zwei Routen hier gilt: Von einer fremden Site schickt der Browser
+// das Cookie nicht mit (SameSite=Strict). Das schützt nicht vor einer anderen
+// Subdomain derselben Domain; die könnte ein Abmelden oder eine Erneuerung
+// auslösen, das neue Token aber nicht lesen (CORS gibt nur FRONTEND_URL frei).
+// Bewusst so belassen, siehe TODO.md.
 const readCookies = cookieParser()
 
 function hashToken(token) {

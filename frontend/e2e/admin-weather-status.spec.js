@@ -168,6 +168,9 @@ test('Regenschwelle: Eine Statusantwort, die vom Speichern überholt wird, setzt
   await input.press('Enter')
   await saved
   await expect(input).toHaveValue('12')
+  // Ein zweites "Aktualisieren", solange das erste noch läuft, darf dessen
+  // veraltete Antwort nicht als frisch übernehmen.
+  await page.getByRole('button', { name: 'Aktualisieren' }).click()
   const late = page.waitForResponse(r => r.url().includes('/weather/status'))
   release()
   await late

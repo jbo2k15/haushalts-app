@@ -58,8 +58,15 @@ export default function WeatherStatusCard({ embedded = false }) {
   // erste Anzeigen.
   const [reloads, setReloads] = useState(0)
 
+  // api.get legt gleichzeitige Abrufe derselben Adresse zusammen. Ein zweites
+  // "Aktualisieren" bekäme sonst die Antwort des ersten, noch laufenden Abrufs
+  // und hielte sie für frisch, obwohl dazwischen gespeichert wurde. Solange
+  // ein Abruf läuft, startet deshalb kein weiterer.
+  const loadInFlight = useRef(false)
+
   useEffect(() => {
     const requestedAt = saveCount.current
+    loadInFlight.current = true
     setLoading(true)
     api.get('/weather/status')
       .then(next => {
@@ -79,7 +86,10 @@ export default function WeatherStatusCard({ embedded = false }) {
       // Der letzte Stand bleibt stehen; ein Abruffehler ist nicht dasselbe
       // wie "kein Standort hinterlegt".
       .catch(() => setLoadFailed(true))
-      .finally(() => setLoading(false))
+      .finally(() => {
+        loadInFlight.current = false
+        setLoading(false)
+      })
   }, [reloads])
 
   useEffect(() => () => clearTimeout(savedTimer.current), [])
@@ -125,7 +135,7 @@ export default function WeatherStatusCard({ embedded = false }) {
     <Card className={`overflow-hidden ${embedded ? '' : 'mb-3'}`}>
       <div className={`px-4 py-3 bg-surface-container-high border-b border-outline flex items-center ${embedded ? 'justify-end' : 'justify-between'}`}>
         {!embedded && <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">☔ </span>Wetter-Status</h2>}
-        <button onClick={() => setReloads(n => n + 1)} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
+        <button onClick={() => { if (!loadInFlight.current) setReloads(n => n + 1) }} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
       </div>
       <div className="p-4 space-y-2">
         {loading && !status && <p className="text-sm text-ink-faint">Lädt…</p>}
