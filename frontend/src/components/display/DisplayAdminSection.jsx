@@ -5,7 +5,7 @@ import Card from '../ui/Card.jsx'
 import Button from '../ui/Button.jsx'
 import { inputCls } from '../admin/constants.js'
 
-// Einstellungen (nur Admins): alles rund ums Familien-Display. Eigener
+// Verwaltung → Anbindungen (nur Admins): alles rund ums Familien-Display. Eigener
 // Abschnitt statt Teil der Nutzerverwaltung, damit sich das Feature sauber
 // entfernen laesst.
 //
@@ -131,7 +131,9 @@ function DisplayTokensCard() {
   )
 }
 
-export default function DisplayAdminSection({ users, onChanged }) {
+// hideHeading: in der Verwaltung steht der Titel schon in der aufklappbaren
+// Zeile darüber.
+export default function DisplayAdminSection({ users, onChanged, hideHeading = false }) {
   const dialog = useDialog()
   const [name, setName] = useState('')
   const [color, setColor] = useState(DEFAULT_COLOR)
@@ -166,7 +168,7 @@ export default function DisplayAdminSection({ users, onChanged }) {
 
   return (
     <section className="space-y-2" data-testid="display-admin-section">
-      <h2 className="font-medium text-ink">Familien-Display <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>
+      {!hideHeading && <h2 className="font-medium text-ink">Familien-Display <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>}
 
       <Card className="overflow-hidden">
         <div className="px-4 py-3 bg-surface-container-high border-b border-outline">

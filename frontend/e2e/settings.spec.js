@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, expandAdminSection, openAdminSection } from './helpers.js'
 
 // Own account so name/vacation changes here can't leak into other specs
 // (e.g. the name shows up in StatsSection on Home) - must match
@@ -181,19 +181,33 @@ test('normale Nutzer sehen die Erinnerungszeiten nur (legt der Admin fest)', asy
   await login(page, { email: SETTINGS_EMAIL, password: SETTINGS_PASSWORD }) // role: user
 
   await page.goto('/settings')
-  await expect(page.locator('[data-testid="reminder-times-readonly-hint"]')).toBeVisible()
-  await expect(page.locator('[data-testid="daily-time"]')).toBeDisabled()
-  await expect(page.locator('[data-testid="monthly-day"]')).toBeDisabled()
+  const hint = page.locator('[data-testid="reminder-times-readonly-hint"]')
+  await expect(hint).toContainText('Erinnert wird täglich um')
+  await expect(hint).toContainText('ein Admin legt sie fest')
+  // Nichts Haushaltsweites in den persönlichen Einstellungen.
+  await expect(page.locator('[data-testid="daily-time"]')).toHaveCount(0)
   await expect(page.locator('[data-testid="save-notification-settings"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="household-link"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="user-row"]')).toHaveCount(0)
+
+  // Die Verwaltung bleibt für normale Nutzer gesperrt.
+  await page.goto('/admin?tab=haushalt')
+  await page.waitForURL('/')
 
   expect(errors).toEqual([])
 })
 
-test('Admin speichert die Erinnerungszeiten für alle', async ({ page }) => {
+test('Admin speichert die Erinnerungszeiten für alle (Verwaltung → Haushalt)', async ({ page }) => {
   const errors = attachErrorCollector(page)
   await login(page) // E2E-Standardnutzer ist Admin
 
+  // Der Weg aus den Einstellungen: Dort steht nur noch der Verweis.
   await page.goto('/settings')
+  await expect(page.locator('[data-testid="daily-time"]')).toHaveCount(0)
+  await page.locator('[data-testid="household-link"]').click()
+  await expect(page).toHaveURL(/\/admin\?tab=haushalt$/)
+  await expect(page.getByRole('tab', { name: 'Haushalt' })).toHaveAttribute('aria-selected', 'true')
+  await expandAdminSection(page, 'erinnerungszeiten')
 
   await page.locator('[data-testid="daily-time"]').fill('18:30')
   await page.locator('[data-testid="weekly-day"]').selectOption('2')
@@ -203,10 +217,11 @@ test('Admin speichert die Erinnerungszeiten für alle', async ({ page }) => {
   await page.locator('[data-testid="save-notification-settings"]').click()
   await expect(page.getByText('Gespeichert ✓')).toBeVisible()
 
-  // saveSettings navigates back to Home ~1s after a successful save.
-  await page.waitForURL('/')
+  // Gespeichert wird an Ort und Stelle; die Zeile darüber zeigt den neuen Stand.
+  await expect(page).toHaveURL(/\/admin\?tab=haushalt$/)
+  await expect(page.locator('#erinnerungszeiten-header')).toContainText('täglich um 18:30 Uhr, dienstags um 07:45 Uhr und am 15. des Monats um 17:30 Uhr')
 
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'erinnerungszeiten')
   await expect(page.locator('[data-testid="daily-time"]')).toHaveValue('18:30')
   await expect(page.locator('[data-testid="weekly-day"]')).toHaveValue('2')
   await expect(page.locator('[data-testid="weekly-time"]')).toHaveValue('07:45')

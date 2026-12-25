@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, deleteTaskViaEdit } from './helpers.js'
 
 test('pressing Escape closes the Aufgabe-bearbeiten modal without saving changes', async ({ page }) => {
   const errors = attachErrorCollector(page)
@@ -15,7 +15,7 @@ test('pressing Escape closes the Aufgabe-bearbeiten modal without saving changes
   const row = page.locator('[data-testid="sortable-task"]', { hasText: title })
   await expect(row).toBeVisible()
 
-  await row.getByRole('button', { name: 'Bearb.' }).click()
+  await row.locator('[data-testid="task-edit"]').click()
   const titleInput = page.getByLabel('Titel')
   await expect(titleInput).toBeVisible()
   await titleInput.fill(`${title} geändert`)
@@ -27,9 +27,7 @@ test('pressing Escape closes the Aufgabe-bearbeiten modal without saving changes
 
   // Aufräumen - andere Tests laufen gegen dieselbe geteilte DB und erwarten
   // eine feste Liste seed-basierter Aufgaben.
-  await row.getByRole('button', { name: 'Löschen' }).click()
-  await page.locator('[data-testid="confirm-dialog-confirm"]').click()
-  await expect(row).toHaveCount(0)
+  await deleteTaskViaEdit(page, row)
 
   expect(errors).toEqual([])
 })

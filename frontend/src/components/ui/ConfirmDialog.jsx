@@ -17,14 +17,19 @@ export default function ConfirmDialog({ mode = 'confirm', title, message, confir
 
   useEffect(() => {
     function onKey(event) {
-      if (event.key === 'Escape') onCancel()
+      if (event.key !== 'Escape') return
+      // Liegt die Rückfrage über einem anderen Dialog (z. B. "Artikel löschen?"
+      // über "Artikel bearbeiten"), schließt Escape nur die Rückfrage. Deshalb
+      // in der Capture-Phase abfangen und nicht weiterreichen.
+      event.stopPropagation()
+      onCancel()
     }
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     // Sichere Aktion vorfokussieren: bei confirm der Abbrechen-Button (kein
     // versehentliches Bestätigen per Enter), bei alert der einzige OK-Button.
     const focusTarget = mode === 'confirm' ? cancelRef.current : confirmRef.current
     focusTarget?.focus()
-    return () => document.removeEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey, true)
   }, [mode, onCancel])
 
   const resolvedConfirmLabel = confirmLabel || (mode === 'alert' ? 'OK' : 'Bestätigen')

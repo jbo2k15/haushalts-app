@@ -7,7 +7,7 @@ import Button from '../ui/Button.jsx'
 import { inputCls } from '../admin/constants.js'
 import { useFairnessConfig, refreshFairnessConfig } from './useFairnessConfig.js'
 
-// Einstellungen (nur Admins): wer die Fairness-Karte sieht und welche
+// Verwaltung → Haushalt (nur Admins): wer die Fairness-Karte sieht und welche
 // Urlaubszeiten herausgerechnet werden. Eigener Abschnitt statt Teil der
 // Nutzerverwaltung, damit sich das Feature sauber entfernen laesst.
 
@@ -95,7 +95,7 @@ function UserFairness({ entry, currentUserId, onChanged }) {
                 <p className="text-sm font-medium text-ink">{rangeLabel(v)}</p>
                 <p className="text-xs text-ink-faint">{detailLabel(v)}</p>
               </div>
-              <button type="button" onClick={() => setEditing(v.id)} className="min-h-11 px-2 text-xs text-primary hover:underline" aria-label={`Urlaubszeit ${rangeLabel(v)} bearbeiten`}>Bearb.</button>
+              <button type="button" onClick={() => setEditing(v.id)} className="min-h-11 px-2 text-xs text-primary hover:underline" aria-label={`Urlaubszeit ${rangeLabel(v)} bearbeiten`}>Bearbeiten</button>
               <button type="button" onClick={() => remove(v)} className="min-h-11 px-2 text-xs text-danger hover:underline" aria-label={`Urlaubszeit ${rangeLabel(v)} löschen`}>Löschen</button>
             </div>
           )
@@ -165,7 +165,9 @@ function CountModeSetting({ countMode }) {
   )
 }
 
-export default function FairnessAdminSection({ currentUserId }) {
+// hideHeading: in der Verwaltung steht der Titel schon in der aufklappbaren
+// Zeile darüber.
+export default function FairnessAdminSection({ currentUserId, hideHeading = false }) {
   const config = useFairnessConfig()
   const [entries, setEntries] = useState([])
   const enabled = config?.enabled === true
@@ -180,7 +182,7 @@ export default function FairnessAdminSection({ currentUserId }) {
 
   return (
     <section className="space-y-2" data-testid="fairness-admin">
-      <h2 className="font-medium text-ink">Fairness-Statistik <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>
+      {!hideHeading && <h2 className="font-medium text-ink">Fairness-Statistik <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>}
       <Card className="overflow-hidden">
         <CountModeSetting countMode={config.countMode} />
         {entries.map(entry => (

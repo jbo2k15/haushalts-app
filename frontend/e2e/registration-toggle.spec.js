@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
-import { login } from './helpers.js'
+import { login, openAdminSection } from './helpers.js'
 
 // Die Selbst-Registrierung ist abschaltbar (Standard: aus, Schalter für Admins
-// in den Einstellungen). Die E2E-Datenbank wird mit eingeschalteter
+// in der Verwaltung unter Haushalt → Personen). Die E2E-Datenbank wird mit eingeschalteter
 // Registrierung geseedet (backend/scripts/e2e-seed.js); die Anzeige-Tests
 // stellen "aus" her, indem sie die Antwort von /api/auth/config ersetzen, der
 // letzte Test schaltet wirklich um.
@@ -45,11 +45,12 @@ test('Konfiguration nicht abrufbar: verhält sich wie ausgeschaltet', async ({ p
 // Zuletzt, weil dieser Test den echten Server-Zustand umschaltet. Er stellt am
 // Ende "eingeschaltet" wieder her (spätere Specs wie route-smoke öffnen
 // /register); bräche er mittendrin ab, zeigt /register nur den Hinweis.
-test('Admin schaltet die Registrierung in den Einstellungen aus und wieder ein', async ({ page }) => {
+test('Admin schaltet die Registrierung in der Verwaltung aus und wieder ein', async ({ page }) => {
   const config = async () => (await (await page.request.get('/api/auth/config')).json()).registrationEnabled
 
   await login(page)
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'personen')
+  await expect(page.locator('#personen-header')).toContainText('Registrierung an')
 
   const toggle = page.locator('[data-testid="registration-toggle"]')
   await expect(toggle).toHaveAttribute('data-registration-enabled', 'true')
@@ -57,6 +58,7 @@ test('Admin schaltet die Registrierung in den Einstellungen aus und wieder ein',
   // Ausschalten braucht keine Rückfrage.
   await toggle.click()
   await expect(toggle).toHaveAttribute('data-registration-enabled', 'false')
+  await expect(page.locator('#personen-header')).toContainText('Registrierung aus')
   expect(await config()).toBe(false)
 
   // Der Server lehnt jetzt wirklich ab - nicht nur die Anzeige ändert sich.

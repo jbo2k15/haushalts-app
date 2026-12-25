@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatQuantity } from '../../lib/quantity.js'
 import { api } from '../../api/client.js'
-import { useDialog } from '../../context/DialogContext.jsx'
 
 // Ampel-Logik (TODO.md "Vorratsschrank-Verwaltung"): neutral (gut) ->
 // warning-Token (niedrig, > 0 aber <= Mindestmenge) -> danger-Token (leer).
@@ -13,12 +12,11 @@ function quantityClass(quantity, minQuantity) {
   return 'text-ink'
 }
 
-// Reine Darstellungs-Komponente (Menge, Ampel-Farbe, Löschen) - ohne eigenes
+// Reine Darstellungs-Komponente (Menge, Ampel-Farbe) - ohne eigenes
 // Drag&Drop. Wird sowohl direkt (Auffüll-Sortiermodus, keine Sortable-
 // Umgebung vorhanden) als auch von SortableStorageItem (manueller Modus,
 // innerhalb eines dnd-kit SortableContext) verwendet.
 export default function StorageItemRow({ item, defaultMinQuantity, onChanged, onEdit, dragHandleProps, setNodeRef, style }) {
-  const dialog = useDialog()
   // Optimistische Anzeige, solange Aenderungen noch nicht gespeichert sind -
   // kein dauerhafter lokaler Mengen-State. item.quantity bleibt sonst die
   // alleinige Wahrheitsquelle, auch wenn sich derselbe Artikel anderswo
@@ -98,37 +96,23 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     onEdit(shown != null ? { quantity: shown } : undefined)
   }
 
-  async function handleDelete(e) {
-    e.stopPropagation()
-    // Offene +/- Aenderung zuerst speichern - sonst liefe sie nach dem
-    // Loeschen gegen einen nicht mehr vorhandenen Artikel (404).
-    if (timerRef.current) await flush()
-    const ok = await dialog.confirm({
-      title: 'Artikel löschen?',
-      message: `"${item.name}" wird komplett aus der Liste entfernt (nicht nur Menge auf 0).`,
-      confirmLabel: 'Löschen',
-      tone: 'danger',
-    })
-    if (!ok) return
-    await api.delete(`/storage/items/${item.id}`)
-    await onChanged()
-  }
-
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 px-3 py-2 border-t border-outline" data-testid="storage-item-row" data-item-name={item.name}>
       {dragHandleProps && (
         <span {...dragHandleProps} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing text-sm" data-testid="item-drag-handle">⠿</span>
       )}
-      <button onClick={handleEdit} className="flex-1 text-left text-sm text-ink truncate">
-        {item.name}
-        {item.unit && <span className="text-ink-faint text-xs ml-1">({item.unit})</span>}
+      {/* Ein Tipp auf den Namen öffnet das Bearbeiten; dort liegt auch das
+          Löschen (DESIGN.md, Bedienmuster 4). Der Name bricht um, statt
+          abgeschnitten zu werden; die Einheit steht darunter. */}
+      <button onClick={handleEdit} className="flex-1 min-w-0 min-h-11 text-left text-sm text-ink touch-manipulation" data-testid="item-edit">
+        <span className="block break-words">{item.name}</span>
+        {item.unit && <span className="block text-ink-faint text-xs">{item.unit}</span>}
       </button>
       <div className="flex items-center gap-1 shrink-0">
-        <button onClick={() => changeQuantity(-1)} aria-label="Menge verringern" className="w-8 h-8 rounded-control border border-outline-strong text-base leading-none touch-manipulation">−</button>
-        <span className={`text-sm font-medium min-w-[1.5rem] text-center ${quantityClass(quantity, minQuantity)}`} data-testid="item-quantity">{formatQuantity(quantity)}</span>
-        <button onClick={() => changeQuantity(1)} aria-label="Menge erhöhen" className="w-8 h-8 rounded-control border border-outline-strong text-base leading-none touch-manipulation">+</button>
+        <button onClick={() => changeQuantity(-1)} aria-label={`${item.name}: Menge verringern`} className="w-11 h-11 rounded-control border border-outline-strong text-lg leading-none touch-manipulation">−</button>
+        <span className={`text-sm font-medium min-w-[2rem] text-center ${quantityClass(quantity, minQuantity)}`} data-testid="item-quantity">{formatQuantity(quantity)}</span>
+        <button onClick={() => changeQuantity(1)} aria-label={`${item.name}: Menge erhöhen`} className="w-11 h-11 rounded-control border border-outline-strong text-lg leading-none touch-manipulation">+</button>
       </div>
-      <button onClick={handleDelete} aria-label={`${item.name} löschen`} className="text-danger text-xs shrink-0 px-2 py-2 -my-2 touch-manipulation">Löschen</button>
     </div>
   )
 }

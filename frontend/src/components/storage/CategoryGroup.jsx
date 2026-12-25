@@ -75,8 +75,8 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
       <div className="sticky top-0 z-10 px-3 py-2 bg-surface-container-high border-t border-b border-outline flex items-center gap-2">
         <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing text-sm" data-testid="category-drag-handle">⠿</span>
         {editing ? (
-          <form onSubmit={handleSave} className="flex-1 flex items-center gap-2">
-            <input autoFocus aria-label="Name der Kategorie" value={name} onChange={e => setName(e.target.value)} className="flex-1 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
+          <form onSubmit={handleSave} className="flex-1 min-w-0 flex items-center gap-2">
+            <input autoFocus aria-label="Name der Kategorie" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
             <input
               type="text" inputMode="decimal" value={defaultMinQuantity} onChange={e => setDefaultMinQuantity(e.target.value)}
               aria-label="Standard-Mindestmenge für Artikel dieser Kategorie"
@@ -84,12 +84,13 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
               className="w-14 rounded-control border border-outline-strong px-1 py-1 text-xs bg-surface-container"
             />
             <button type="submit" className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline shrink-0">OK</button>
+            {/* Löschen liegt im Bearbeiten, nicht dauerhaft in der Kopfzeile. */}
+            <button type="button" onClick={handleDelete} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`${category.name} löschen`}>Löschen</button>
           </form>
         ) : (
           <>
             <h3 className="flex-1 text-xs font-medium text-ink-muted uppercase tracking-wide">{category.name}</h3>
-            <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline shrink-0" aria-label={`Bearb. ${category.name}`}>Bearb.</button>
-            <button onClick={handleDelete} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`Löschen ${category.name}`}>Löschen</button>
+            <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-primary hover:underline shrink-0" aria-label={`${category.name} bearbeiten`}>Bearbeiten</button>
           </>
         )}
       </div>
@@ -125,7 +126,7 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
         ))
       )}
 
-      <button onClick={onAddItem} className="text-xs text-primary hover:underline px-4 py-2 block">+ Artikel</button>
+      <button onClick={onAddItem} className="min-h-11 text-xs text-primary hover:underline px-4 block">+ Artikel</button>
     </div>
   )
 }

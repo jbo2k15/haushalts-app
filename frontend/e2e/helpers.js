@@ -71,3 +71,26 @@ export async function login(page, { email = EMAIL, password = PASSWORD } = {}) {
     await expect(modal).toBeHidden()
   }
 }
+
+// Verwaltung: Reiter öffnen und dort einen aufklappbaren Abschnitt aufmachen
+// (Disclosure, id wie im Code: personen, erinnerungszeiten, fairness, wetter,
+// abfallkalender, dienstplan, display, export, global-pause).
+export async function openAdminSection(page, tab, sectionId) {
+  await page.goto(tab === 'aufgaben' ? '/admin' : `/admin?tab=${tab}`)
+  await expandAdminSection(page, sectionId)
+}
+
+export async function expandAdminSection(page, sectionId) {
+  const header = page.locator(`#${sectionId}-header`)
+  await header.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'true')
+}
+
+// Aufgabe in der Verwaltung löschen: Ein Tipp auf die Zeile öffnet das
+// Bearbeiten, dort liegt "Aufgabe löschen" (mit Rückfrage).
+export async function deleteTaskViaEdit(page, row) {
+  await row.locator('[data-testid="task-edit"]').click()
+  await page.locator('[data-testid="task-delete"]').click()
+  await page.locator('[data-testid="confirm-dialog-confirm"]').click()
+  await expect(row).toHaveCount(0)
+}

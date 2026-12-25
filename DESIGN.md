@@ -45,6 +45,7 @@ Vorhandene Bausteine verwenden, bevor ein neuer entsteht (`frontend/src/componen
 - **`Button`**: `primary` höchstens einmal je Ansicht oder Dialog. `secondary` für die ruhige Alternative, auch für „Abbrechen“. `ghost` für Nebenwege. `danger` nur für das endgültige Bestätigen einer Löschung.
 - **`Card`**, **`Badge`** (Töne statt eigener Farben), **`Switch`** (für Ein/Aus, das sofort gilt).
 - **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` (Escape, kein Mitscrollen, Fokus zurück zum Auslöser).
+- **`Tabs`**: Reiter innerhalb einer Seite (Pfeiltasten wechseln, der Reiter steht in der Adresse). **`Disclosure`**: aufklappbare Zeile mit Titel und aktuellem Stand; mehrere stehen untereinander in einer `Card`, höchstens eine ist offen.
 - **Symbole**: `lucide-react`. Emojis nur als Schmuck und dann mit `aria-hidden`.
 
 ## Bedienmuster
@@ -71,8 +72,9 @@ Entschieden am 25.12.2026, gültig für alle Ansichten:
 
 Die Regeln oben gelten für alles Neue. Der Bestand weicht an diesen Stellen noch ab:
 
-- Im Vorrat sind Plus, Minus und die Griffe kleiner als 44 px; „Löschen“ steht dort und in der Aufgabenliste noch in der Zeile.
-- „Einstellungen“ enthält noch die haushaltsweiten Abschnitte.
-- „Neue Aufgabe“ zeigt noch alle Angaben auf einmal.
+- Im Vorrat sind die Griffe zum Sortieren kleiner als 44 px, ebenso einzelne Knöpfe außerhalb der umgebauten Ansichten (der gemeinsame `Button` ist 36 px hoch).
+- „Löschen“ steht noch in der Zeile bei den nachgetragenen Urlaubszeiten (Fairness) sowie bei abgelaufenen Abfall- und Dienstplan-Einträgen; dort gibt es kein Bearbeiten, in dem es liegen könnte.
 - Einzelne Angaben sind kleiner als 12 px gesetzt (Navigation, Zusatzangaben).
 - Der Seitentitel im Browser lautet auf allen Seiten gleich.
+
+Erreicht am 25.12.2026 (Paket „Bedienung“): Einstellungen nur noch persönlich, Verwaltung in drei Reitern mit aufklappbaren Abschnitten, „Neue Aufgabe“ mit „Mehr Optionen“, Löschen von Aufgaben, Artikeln, Kategorien und Lagerorten im Bearbeiten, Plus und Minus im Vorrat 44 px groß, „Bearbeiten“ ausgeschrieben.

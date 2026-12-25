@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../../api/client.js'
 import Button from '../ui/Button.jsx'
 import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
+import { useDialog } from '../../context/DialogContext.jsx'
 import { formatQuantity, parseQuantity, quantityInputValue } from '../../lib/quantity.js'
 
 // Anlegen/Bearbeiten eines Artikels. Kategorie-Wechsel ist möglich (siehe
@@ -18,6 +19,25 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
   const [minQuantity, setMinQuantity] = useState(quantityInputValue(item?.minQuantity))
   const [error, setError] = useState('')
   useDialogBehavior(true, onClose)
+  const dialog = useDialog()
+
+  // Löschen liegt hier im Bearbeiten-Dialog statt in der Zeile neben "+"
+  // (DESIGN.md, Bedienmuster 4) und fragt weiterhin nach.
+  async function handleDelete() {
+    const ok = await dialog.confirm({
+      title: 'Artikel löschen?',
+      message: `"${item.name}" wird komplett aus der Liste entfernt (nicht nur Menge auf 0).`,
+      confirmLabel: 'Löschen',
+      tone: 'danger',
+    })
+    if (!ok) return
+    try {
+      await api.delete(`/storage/items/${item.id}`)
+      await onSaved()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -105,20 +125,32 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
         </div>
 
         <div>
-          <label htmlFor="item-min-quantity" className="text-xs text-ink-muted">
-            Mindestmenge {category ? `(Kategorie-Default: ${formatQuantity(category.defaultMinQuantity)})` : ''}
-          </label>
+          <label htmlFor="item-min-quantity" className="text-xs text-ink-muted">Mindestmenge</label>
           <input
             id="item-min-quantity" type="text" inputMode="decimal" value={minQuantity} onChange={e => setMinQuantity(e.target.value)}
-            placeholder="leer = Kategorie-Default nutzen"
+            aria-describedby="item-min-quantity-help"
             className="w-full mt-0.5 rounded-control border border-outline-strong px-3 py-2 text-sm bg-surface-container"
           />
+          <p id="item-min-quantity-help" className="text-xs text-ink-faint mt-1">
+            {category
+              ? `Leer lassen, dann gilt der Wert der Kategorie (${formatQuantity(category.defaultMinQuantity)}). `
+              : ''}
+            Bei dieser Menge oder darunter kommt der Artikel auf die Einkaufsliste.
+          </p>
         </div>
 
         <div className="flex gap-2 pt-2">
           <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Abbrechen</Button>
           <Button type="submit" variant="primary" className="flex-1">Speichern</Button>
         </div>
+
+        {item && (
+          <div className="border-t border-outline pt-2">
+            <Button type="button" variant="ghost" className="w-full text-danger" onClick={handleDelete} data-testid="item-delete">
+              Artikel löschen
+            </Button>
+          </div>
+        )}
       </form>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.js'
 import { inputCls } from './constants.js'
 import Card from '../ui/Card.jsx'
@@ -12,16 +12,28 @@ function formatDate(str) {
 // Haushaltsweite Pause ("Alle pausieren") - separat von den individuellen
 // Pausenzeiträumen pro Aufgabe (siehe TaskFormFields.jsx). Wirkt additiv
 // (ODER-verknüpft), überschreibt individuelle Zeiträume nicht.
-export default function GlobalPauseCard() {
+//
+// embedded: in der Verwaltung steht der Titel schon in der aufklappbaren Zeile
+// darüber. onChanged meldet den geladenen Stand nach oben, damit diese Zeile
+// ihn anzeigen kann.
+export default function GlobalPauseCard({ embedded = false, onChanged }) {
   const dialog = useDialog()
   const [pause, setPause] = useState(null)
   const [loading, setLoading] = useState(true)
   const [pauseFrom, setPauseFrom] = useState('')
   const [pauseTo, setPauseTo] = useState('')
 
+  // Über eine Ref, damit load() nicht von der Prop abhängt und der Effekt
+  // unten weiterhin nur einmal läuft.
+  const onChangedRef = useRef(onChanged)
+  useEffect(() => { onChangedRef.current = onChanged })
+
   function load() {
     setLoading(true)
-    api.get('/pauses/global').then(setPause).catch(() => setPause(null)).finally(() => setLoading(false))
+    api.get('/pauses/global')
+      .then(data => { setPause(data); onChangedRef.current?.(data) })
+      .catch(() => setPause(null))
+      .finally(() => setLoading(false))
   }
 
   useEffect(() => { load() }, [])
@@ -49,15 +61,18 @@ export default function GlobalPauseCard() {
   }
 
   return (
-    <Card className="overflow-hidden mb-3">
-      <div className="px-4 py-3 bg-surface-container-high border-b border-outline flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">⏸ </span>Alle Aufgaben pausieren</h2>
-        <button onClick={load} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
-      </div>
+    <Card className={`overflow-hidden ${embedded ? '' : 'mb-3'}`}>
+      {!embedded && (
+        <div className="px-4 py-3 bg-surface-container-high border-b border-outline flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">⏸ </span>Alle Aufgaben pausieren</h2>
+          <button onClick={load} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
+        </div>
+      )}
       <div className="p-4 space-y-3">
         {loading && <p className="text-sm text-ink-faint">Lädt…</p>}
         {!loading && !pause && (
           <form onSubmit={startPause} className="space-y-3">
+            {embedded && <p className="text-xs text-ink-faint">In dieser Zeit erscheint keine Aufgabe und niemand wird erinnert, zum Beispiel im Urlaub.</p>}
             <div className="grid grid-cols-2 gap-3">
               <input type="date" required aria-label="Globale Pause von" className={inputCls} value={pauseFrom} onChange={e => setPauseFrom(e.target.value)} />
               <input type="date" required aria-label="Globale Pause bis" className={inputCls} value={pauseTo} onChange={e => setPauseTo(e.target.value)} />

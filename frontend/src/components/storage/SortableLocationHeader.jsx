@@ -28,15 +28,17 @@ export default function SortableLocationHeader({ location, onRename, onDelete })
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 py-2 border-b border-outline last:border-b-0">
       <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing" data-testid="location-drag-handle">⠿</span>
       {editing ? (
-        <form onSubmit={handleRename} className="flex-1 flex gap-2">
-          <input autoFocus aria-label="Name des Lagerorts" value={name} onChange={e => setName(e.target.value)} className="flex-1 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
+        <form onSubmit={handleRename} className="flex-1 min-w-0 flex items-center gap-2">
+          <input autoFocus aria-label="Name des Lagerorts" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
           <Button type="submit" size="md" className="text-xs px-2 py-1">OK</Button>
+          {/* Löschen steht nur im Bearbeiten, nicht neben "Bearbeiten" in der
+              Zeile (DESIGN.md, Bedienmuster 4). */}
+          <button type="button" onClick={onDelete} className="min-h-11 -my-2 px-2 text-xs text-danger hover:underline" aria-label={`${location.name} löschen`}>Löschen</button>
         </form>
       ) : (
         <>
           <p className="flex-1 text-sm text-ink">{location.name}</p>
-          <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline" aria-label={`Bearb. ${location.name}`}>Bearb.</button>
-          <button onClick={onDelete} className="min-h-11 -my-2 px-2 text-xs text-danger hover:underline" aria-label={`Löschen ${location.name}`}>Löschen</button>
+          <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline" aria-label={`${location.name} bearbeiten`}>Bearbeiten</button>
         </>
       )}
     </div>

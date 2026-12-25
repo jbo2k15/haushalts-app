@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, deleteTaskViaEdit } from './helpers.js'
 
 test('admin can mark a daily task as weather-dependent and unmark it again', async ({ page }) => {
   const errors = attachErrorCollector(page)
@@ -10,27 +10,28 @@ test('admin can mark a daily task as weather-dependent and unmark it again', asy
 
   await page.getByRole('button', { name: '+ Neue Aufgabe' }).click()
   await page.getByLabel('Titel').fill(title)
-  // Type defaults to "Täglich", which is required for the checkbox to appear.
-  await expect(page.getByLabel('Wetterabhängig (entfällt bei Regen)')).toBeVisible()
-  await page.getByLabel('Wetterabhängig (entfällt bei Regen)').check()
+  // Optional setting behind "Mehr Optionen". Type defaults to "Täglich",
+  // which is required for the checkbox to appear.
+  await expect(page.getByLabel('Entfällt bei Regen')).toHaveCount(0)
+  await page.locator('[data-testid="task-more-options-toggle"]').click()
+  await page.getByLabel('Entfällt bei Regen').check()
   await page.getByRole('button', { name: 'Aufgabe erstellen' }).click()
 
   const row = page.locator('[data-testid="sortable-task"]', { hasText: title })
-  await expect(row).toContainText('☔ Wetterabhängig')
+  await expect(row).toContainText('☔ Entfällt bei Regen')
 
-  await row.getByRole('button', { name: 'Bearb.' }).click()
-  const modalCheckbox = page.getByLabel('Wetterabhängig (entfällt bei Regen)')
+  await row.locator('[data-testid="task-edit"]').click()
+  // Beim Bearbeiten sind die Optionen von Anfang an offen.
+  const modalCheckbox = page.getByLabel('Entfällt bei Regen')
   await expect(modalCheckbox).toBeChecked()
   await modalCheckbox.uncheck()
   await page.getByRole('button', { name: 'Speichern' }).click()
 
-  await expect(row).not.toContainText('☔ Wetterabhängig')
+  await expect(row).not.toContainText('☔ Entfällt bei Regen')
 
   // Aufräumen - andere Tests (z.B. drag-drop-reorder) erwarten eine feste
   // Liste seed-basierter Aufgaben und laufen gegen dieselbe geteilte DB.
-  await row.getByRole('button', { name: 'Löschen' }).click()
-  await page.locator('[data-testid="confirm-dialog-confirm"]').click()
-  await expect(row).toHaveCount(0)
+  await deleteTaskViaEdit(page, row)
 
   expect(errors).toEqual([])
 })
