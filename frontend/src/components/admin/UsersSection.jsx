@@ -1,14 +1,21 @@
+import { useState } from 'react'
 import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
 import Card from '../ui/Card.jsx'
 import Switch from '../ui/Switch.jsx'
 import UsersTab from './UsersTab.jsx'
+import PersonDialog from './PersonDialog.jsx'
 
-// Personen des Haushalts: Registrierung ein/aus, Konten freischalten, sperren,
-// löschen, Rolle ändern. Daten und Neuladen liegen beim Elternteil (Admin.jsx),
+// Personen des Haushalts: Registrierung ein/aus und die Liste; freischalten,
+// sperren, löschen und Rolle ändern liegen im Dialog je Person. Daten und Neuladen liegen beim Elternteil (Admin.jsx),
 // weil auch das Familien-Display die Personenliste braucht.
 export default function UsersSection({ users, currentUserId, registrationEnabled, onRegistrationChanged, onChanged }) {
   const dialog = useDialog()
+  // Der Dialog zeigt immer den aktuellen Stand aus der Liste: Nach einer
+  // Änderung lädt das Elternteil neu, nach dem Löschen gibt es die Person
+  // nicht mehr und der Dialog schließt sich von selbst.
+  const [openId, setOpenId] = useState(null)
+  const openPerson = openId ? users.find(u => u.id === openId) : null
 
   // Einschalten öffnet einen öffentlich erreichbaren Weg, Konten anzulegen -
   // deshalb mit Rückfrage. Ausschalten geht ohne.
@@ -86,13 +93,16 @@ export default function UsersSection({ users, currentUserId, registrationEnabled
           </div>
         </Card>
       )}
-      <UsersTab
-        users={users}
-        currentUserId={currentUserId}
-        onToggleRole={toggleRole}
-        onToggleApprove={toggleUser}
-        onDeleteUser={deleteUser}
-      />
+      <UsersTab users={users} currentUserId={currentUserId} onOpen={setOpenId} />
+      {openPerson && (
+        <PersonDialog
+          person={openPerson}
+          onClose={() => setOpenId(null)}
+          onToggleRole={toggleRole}
+          onToggleApprove={toggleUser}
+          onDelete={deleteUser}
+        />
+      )}
     </>
   )
 }

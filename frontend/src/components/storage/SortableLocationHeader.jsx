@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { api } from '../../api/client.js'
+import DragHandle from '../ui/DragHandle.jsx'
 
-// Lagerort-Zeile mit Drag-Handle + Umbenennen/Löschen - nur für Admins
+// Lagerort-Zeile: im Alltag Umbenennen/Löschen, mit eingeschaltetem
+// Sortieren nur Griff und Name - nur für Admins
 // gerendert, innerhalb von ManageLocationsModal.jsx (Orte umsortieren/
 // umbenennen/löschen ist Admin-only, TODO.md "Vorratsschrank-Verwaltung").
 // Zeigt nur den Ort selbst, keine Kategorien/Artikel mehr (die werden seit
 // "Vorrat: Orts-Chips + sticky Kategorie-Header" getrennt für den jeweils
 // aktiven Ort auf der Hauptseite gerendert, nicht mehr hier inline).
-export default function SortableLocationHeader({ location, onRename, onDelete }) {
+export default function SortableLocationHeader({ location, sorting = false, onRename, onDelete }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: location.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
   const [editing, setEditing] = useState(false)
@@ -23,9 +25,17 @@ export default function SortableLocationHeader({ location, onRename, onDelete })
     await onRename()
   }
 
+  if (sorting) {
+    return (
+      <div ref={setNodeRef} style={style} className="flex items-center gap-3 py-2 border-b border-outline last:border-b-0 bg-surface-container">
+        <DragHandle label={`${location.name} verschieben`} handleProps={{ ...attributes, ...listeners }} testId="location-drag-handle" />
+        <p className="flex-1 min-w-0 text-sm text-ink break-words">{location.name}</p>
+      </div>
+    )
+  }
+
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 py-2 border-b border-outline last:border-b-0">
-      <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing" data-testid="location-drag-handle">⠿</span>
       {editing ? (
         <form onSubmit={handleRename} className="flex-1 min-w-0 space-y-1">
           <input autoFocus aria-label="Name des Lagerorts" value={name} onChange={e => setName(e.target.value)} className="w-full rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
@@ -40,7 +50,7 @@ export default function SortableLocationHeader({ location, onRename, onDelete })
         </form>
       ) : (
         <>
-          <p className="flex-1 text-sm text-ink">{location.name}</p>
+          <p className="flex-1 min-w-0 text-sm text-ink break-words">{location.name}</p>
           <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline" aria-label={`${location.name} bearbeiten`}>Bearbeiten</button>
         </>
       )}

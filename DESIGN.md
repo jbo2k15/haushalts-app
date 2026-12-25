@@ -35,17 +35,18 @@ Farben kommen ausschließlich aus den Tokens in `frontend/src/index.css` (`--sys
 ## Schrift
 
 - Grundgröße 16 px am `html`-Element; der Zoom aus den Einstellungen skaliert alles mit. Deshalb Größen in `rem`-basierten Klassen, nie in festen Pixeln.
-- Bedientext und Listen: `text-sm` (14 px) oder größer. Nebentext: `text-xs` (12 px). Kleiner wird nichts gesetzt.
+- Bedientext und Listen: `text-sm` (14 px) oder größer. Nebentext: `text-xs`, hier auf 13 px gesetzt (`--text-xs` in `index.css`). Beschriftung der Navigation: 12 px. Kleiner wird nichts gesetzt; `e2e/a11y.spec.js` misst das auf den Hauptseiten.
 - Kartenüberschriften: klein, halbfett, Großbuchstaben, in `ink-muted`.
 
 ## Bausteine
 
 Vorhandene Bausteine verwenden, bevor ein neuer entsteht (`frontend/src/components/ui/`):
 
-- **`Button`**: `primary` höchstens einmal je Ansicht oder Dialog. `secondary` für die ruhige Alternative, auch für „Abbrechen“. `ghost` für Nebenwege. `danger` nur für das endgültige Bestätigen einer Löschung.
+- **`Button`**: `primary` höchstens einmal je Ansicht oder Dialog. `secondary` für die ruhige Alternative, auch für „Abbrechen“. `ghost` für Nebenwege. `danger` nur für das endgültige Bestätigen einer Löschung, `dangerGhost` für den abgesetzten Löschen-Knopf im Bearbeiten-Dialog.
 - **`Card`**, **`Badge`** (Töne statt eigener Farben), **`Switch`** (für Ein/Aus, das sofort gilt).
 - **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` (Escape, kein Mitscrollen, Fokus zurück zum Auslöser).
 - **`Tabs`**: Reiter innerhalb einer Seite (Pfeiltasten wechseln, der Reiter steht in der Adresse). **`Disclosure`**: aufklappbare Zeile mit Titel und aktuellem Stand; mehrere stehen untereinander in einer `Card`, höchstens eine ist offen.
+- **`DragHandle`** und **`SortBanner`**: Griff (44 px) und Hinweis mit „Fertig“ für das Sortieren, siehe Bedienmuster 8.
 - **Symbole**: `lucide-react`. Emojis nur als Schmuck und dann mit `aria-hidden`.
 
 ## Bedienmuster
@@ -59,6 +60,9 @@ Entschieden am 25.12.2026, gültig für alle Ansichten:
 5. **Die Hauptaktion steht rechts oder unten und ist als einzige gefüllt.** „Abbrechen“ ist ruhig und steht daneben, nie an ihrer Stelle.
 6. **Worte statt Kürzel.** „Bearbeiten“ statt „Bearb.“. Kein Fachwort, wenn ein Satz es erklärt („Leer lassen, dann gilt der Wert der Kategorie“ statt „Kategorie-Default“). Ansprache in der Du-Form.
 7. **Rückmeldung ohne Dialog.** Eine Alltagsaktion wirkt sofort sichtbar und lässt sich zurücknehmen; sie fragt nicht nach.
+8. **Sortieren ist ein eigener Zustand.** Im Alltag haben Listen keine Griffe. „Sortieren“ (im Vorrat „Reihenfolge ändern“) blendet große Griffe ein und alles andere in der Zeile aus; „Fertig“ schaltet zurück. Entschieden am 25.12.2026.
+
+Zu Muster 6: Ein Symbol ohne Wort ist für eine tägliche Aktion erlaubt, wenn es ruhig gehalten ist und einen Namen hat (`aria-label` und `title`). So entschieden am 25.12.2026 für „Heute nicht nötig“ an Tagesaufgaben (vorher ein rotes Kreuz, das wie Löschen aussah). Rot bleibt Überfälligem und dem Löschen vorbehalten.
 
 ## Bedienbarkeit für alle
 
@@ -72,10 +76,11 @@ Entschieden am 25.12.2026, gültig für alle Ansichten:
 
 Die Regeln oben gelten für alles Neue. Der Bestand weicht an diesen Stellen noch ab:
 
-- Die Griffe zum Sortieren sind kleiner als 44 px, ebenso Knöpfe, die noch nicht angefasst wurden (der gemeinsame `Button` ist 36 px hoch; wer ihn neu einsetzt, gibt ihm `min-h-11`).
-- „Löschen“ steht noch in der Zeile bei den Personen (neben „Sperren“ und „Freischalten“), bei den nachgetragenen Urlaubszeiten (Fairness) sowie bei abgelaufenen Abfall- und Dienstplan-Einträgen. Für Personen, Abfall und Dienste gibt es kein Bearbeiten, in dem es liegen könnte.
+- Knöpfe, die noch nicht angefasst wurden, sind kleiner als 44 px (der gemeinsame `Button` ist 36 px hoch; wer ihn neu einsetzt, gibt ihm `min-h-11`).
+- „Löschen“ steht noch in der Zeile bei den nachgetragenen Urlaubszeiten (Fairness) sowie bei abgelaufenen Abfall- und Dienstplan-Einträgen. Für Abfall und Dienste gibt es kein Bearbeiten, in dem es liegen könnte.
 - Ungespeicherte Erinnerungszeiten gehen beim Wechsel des Reiters ohne Rückfrage verloren.
-- Einzelne Angaben sind kleiner als 12 px gesetzt (Navigation, Zusatzangaben).
-- Der Seitentitel im Browser lautet auf allen Seiten gleich.
+- Die Beschriftung in der Illustration im Kopf der Startseite ist kleiner als 12 px (Teil des Bildes).
 
 Erreicht am 25.12.2026 (Paket „Bedienung“): Einstellungen nur noch persönlich, Verwaltung in drei Reitern mit aufklappbaren Abschnitten, „Neue Aufgabe“ mit „Mehr Optionen“, Löschen von Aufgaben, Artikeln, Kategorien und Lagerorten im Bearbeiten, Plus und Minus im Vorrat 44 px groß, „Bearbeiten“ ausgeschrieben.
+
+Erreicht am 25.12.2026 (Paket „Feinschliff“): „Heute nicht nötig“ als ruhiges Symbol statt rotem Kreuz, Nebentext 13 px und Navigation 12 px, Sortieren als eigener Zustand mit 44 px großen Griffen (Aufgaben, Vorrat, Lagerorte), Personen als Liste zum Antippen mit Dialog, eigener Seitentitel je Ansicht.

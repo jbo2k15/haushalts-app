@@ -16,6 +16,8 @@ import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
 export default function ManageLocationsModal({ locations, onClose, onChanged, onDragEnd, onAddLocation, onDeleteLocation }) {
   const [addingLocation, setAddingLocation] = useState(false)
   const [newLocationName, setNewLocationName] = useState('')
+  // Griffe erscheinen erst nach "Sortieren" (DESIGN.md, Bedienmuster 8).
+  const [sorting, setSorting] = useState(false)
   useDialogBehavior(true, onClose)
 
   const sensors = useSensors(
@@ -42,7 +44,12 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
         aria-label="Orte verwalten"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-ink">Orte verwalten</h2>
+          <h2 className="flex-1 text-sm font-semibold text-ink">Orte verwalten</h2>
+          {locations.length > 1 && (
+            <button type="button" onClick={() => setSorting(s => !s)} aria-pressed={sorting} className="min-h-11 -my-2 px-2 text-sm font-semibold text-primary hover:underline" data-testid="locations-sort-toggle">
+              {sorting ? 'Fertig' : 'Sortieren'}
+            </button>
+          )}
           <button onClick={onClose} aria-label="Schließen" className="shrink-0 w-11 h-11 -my-2 -mr-2 flex items-center justify-center text-ink-faint hover:text-ink text-lg leading-none">✕</button>
         </div>
 
@@ -56,6 +63,7 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
               <SortableLocationHeader
                 key={location.id}
                 location={location}
+                sorting={sorting}
                 onRename={onChanged}
                 onDelete={() => onDeleteLocation(location)}
               />
@@ -63,7 +71,9 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
           </SortableContext>
         </DndContext>
 
-        {addingLocation ? (
+        {sorting && <p className="text-xs text-ink-muted" role="status">Zieh einen Ort am Griff an seinen Platz.</p>}
+
+        {sorting ? null : addingLocation ? (
           <form onSubmit={handleSubmit} className="flex gap-2">
             <input
               autoFocus

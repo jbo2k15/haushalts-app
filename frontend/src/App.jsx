@@ -11,6 +11,7 @@ import BottomNav from './components/BottomNav.jsx'
 import UpdatePrompt from './components/UpdatePrompt.jsx'
 import Login from './pages/Login.jsx'
 import PageCarousel from './components/PageCarousel.jsx'
+import { usePageTitle } from './hooks/usePageTitle.js'
 
 const Register = lazy(() => import('./pages/Register.jsx'))
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'))
@@ -47,6 +48,7 @@ function ReleaseNotesGate() {
 
 function AppRoutes() {
   const { releaseNotesOpen } = useModalGate()
+  usePageTitle()
   return (
     <Suspense fallback={<PageFallback />}>
       {/* inert while the release notes modal is up (see ReleaseNotesGate

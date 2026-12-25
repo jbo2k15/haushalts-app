@@ -45,8 +45,15 @@ test('eine übersprungene Aufgabe bleibt sichtbar, ist barrierefrei und lässt s
   const row = page.locator('[data-testid="task-row"][data-task-title="E2E Sort Task B"]')
   await expect(row).toHaveAttribute('data-skipped', 'false')
 
+  // Ruhig und neutral statt rot: Der Knopf betrifft nur den heutigen Tag und
+  // soll nicht wie Löschen aussehen.
+  const skip = row.getByRole('button', { name: 'Heute nicht nötig' })
+  await expect(skip).not.toHaveClass(/danger/)
+  const box = await skip.boundingBox()
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+
   let reload = tasksReload(page)
-  await row.getByRole('button', { name: 'Heute nicht nötig' }).click()
+  await skip.click()
   await reload
   await expect(row).toHaveAttribute('data-skipped', 'true')
   await expect(row.getByText('Heute nicht nötig')).toBeVisible()

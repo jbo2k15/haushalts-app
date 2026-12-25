@@ -1,6 +1,7 @@
 import Card from '../ui/Card.jsx'
 import Disclosure from '../ui/Disclosure.jsx'
 import UsersSection from './UsersSection.jsx'
+import { accessState } from './UsersTab.jsx'
 import ReminderTimesSection from './ReminderTimesSection.jsx'
 import FairnessAdminSection from '../fairness/FairnessAdminSection.jsx' // Fairness-Statistik
 import { useFairnessConfig } from '../fairness/useFairnessConfig.js' // Fairness-Statistik
@@ -17,11 +18,13 @@ export default function HouseholdTab({
 }) {
   const fairness = useFairnessConfig()
   const people = users.filter(u => u.kind !== 'profile')
-  const waiting = people.filter(u => !u.approved).length
+  const waiting = people.filter(u => accessState(u) === 'waiting').length
+  const locked = people.filter(u => accessState(u) === 'locked').length
 
   const usersSummary = usersStatus !== 'ok' ? statusText(usersStatus) : [
     people.length === 1 ? '1 Person' : `${people.length} Personen`,
-    waiting > 0 && `${waiting} ohne Zugriff`,
+    waiting > 0 && (waiting === 1 ? '1 wartet' : `${waiting} warten`),
+    locked > 0 && `${locked} gesperrt`,
     registrationEnabled === null ? null : `Registrierung ${registrationEnabled ? 'an' : 'aus'}`,
   ].filter(Boolean).join(' · ')
 

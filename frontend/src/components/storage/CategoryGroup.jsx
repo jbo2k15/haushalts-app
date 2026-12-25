@@ -9,6 +9,7 @@ import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
 import SortableStorageItem from './SortableStorageItem.jsx'
 import StorageItemRow from './StorageItemRow.jsx'
+import DragHandle from '../ui/DragHandle.jsx'
 
 // Sortiert nach Bestand (aufsteigend), niedrigster zuerst - reine
 // Anzeige-Umsortierung im "Was ist aufzufüllen"-Modus, ändert nie den
@@ -18,7 +19,7 @@ function forDisplay(items, sortMode) {
   return [...items].sort((a, b) => a.quantity - b.quantity)
 }
 
-export default function CategoryGroup({ category, sortMode, onChanged, onAddItem, onEditItem }) {
+export default function CategoryGroup({ category, sortMode, arranging = false, onChanged, onAddItem, onEditItem }) {
   const dialog = useDialog()
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: category.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
@@ -28,9 +29,10 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
 
   const items = category.items
   const displayItems = forDisplay(items, sortMode)
-  // Drag&Drop nur im manuellen Modus sinnvoll - im Auffüll-Modus ist die
-  // Reihenfolge ohnehin nur eine temporäre Anzeige-Sortierung.
-  const dragEnabled = sortMode === 'manual'
+  // Griffe gibt es nur, solange "Reihenfolge ändern" eingeschaltet ist
+  // (DESIGN.md, Bedienmuster 8), und das geht nur in "Meine Sortierung" - im
+  // Auffüll-Modus ist die Reihenfolge ohnehin nur eine temporäre Anzeige.
+  const dragEnabled = sortMode === 'manual' && arranging
 
   const sensors = useSensors(
     useSensor(MouseSensor),
@@ -78,9 +80,9 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
 
   return (
     <div ref={setNodeRef} style={style}>
-      <div className="sticky top-0 z-10 px-3 py-2 bg-surface-container-high border-t border-b border-outline flex items-center gap-2">
-        <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing text-sm" data-testid="category-drag-handle">⠿</span>
-        {editing ? (
+      <div className={`sticky top-0 z-10 px-3 py-2 bg-surface-container-high border-t border-b border-outline flex items-center ${dragEnabled ? 'gap-3' : 'gap-2'}`}>
+        {dragEnabled && <DragHandle label={`Kategorie ${category.name} verschieben`} handleProps={{ ...attributes, ...listeners }} testId="category-drag-handle" />}
+        {editing && !dragEnabled ? (
           <form onSubmit={handleSave} className="flex-1 min-w-0 space-y-1">
             <div className="flex items-center gap-2">
               <input autoFocus aria-label="Name der Kategorie" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
@@ -103,7 +105,7 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
         ) : (
           <>
             <h3 className="flex-1 text-xs font-medium text-ink-muted uppercase tracking-wide">{category.name}</h3>
-            <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-primary hover:underline shrink-0" aria-label={`${category.name} bearbeiten`}>Bearbeiten</button>
+            {!dragEnabled && <button onClick={() => setEditing(true)} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-primary hover:underline shrink-0" aria-label={`${category.name} bearbeiten`}>Bearbeiten</button>}
           </>
         )}
       </div>
@@ -125,9 +127,9 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
           </SortableContext>
         </DndContext>
       ) : (
-        // Auffüll-Modus: rein präsentational, kein dnd-kit-Hook - dieser Zweig
-        // wird bewusst außerhalb jedes DndContext gerendert (useSortable würde
-        // sonst crashen, siehe SortableStorageItem-Kommentar).
+        // Alltag und Auffüll-Modus: rein präsentational, kein dnd-kit-Hook -
+        // dieser Zweig wird bewusst außerhalb jedes DndContext gerendert
+        // (useSortable würde sonst crashen, siehe SortableStorageItem-Kommentar).
         displayItems.map(item => (
           <StorageItemRow
             key={item.id}
@@ -139,7 +141,7 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
         ))
       )}
 
-      <button onClick={onAddItem} className="min-h-11 text-xs text-primary hover:underline px-4 block">+ Artikel</button>
+      {!dragEnabled && <button onClick={onAddItem} className="min-h-11 text-xs text-primary hover:underline px-4 block">+ Artikel</button>}
     </div>
   )
 }

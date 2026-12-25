@@ -146,7 +146,7 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
 
         {item && (
           <div className="border-t border-outline pt-2">
-            <Button type="button" variant="ghost" className="w-full min-h-11 text-danger" onClick={handleDelete} data-testid="item-delete">
+            <Button type="button" variant="dangerGhost" className="w-full min-h-11" onClick={handleDelete} data-testid="item-delete">
               Artikel löschen
             </Button>
           </div>

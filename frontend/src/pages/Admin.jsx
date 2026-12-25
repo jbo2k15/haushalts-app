@@ -41,6 +41,8 @@ export default function Admin() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [editId, setEditId] = useState(null)
   const [showForm, setShowForm] = useState(false)
+  // Sortieren ist ein eigener Zustand: Nur dann zeigen die Listen Griffe.
+  const [sorting, setSorting] = useState(false)
   // Je Reiter höchstens ein offener Abschnitt; so bleibt die Seite kurz.
   const [openSection, setOpenSection] = useState(null)
   const [users, setUsers] = useState([])
@@ -64,6 +66,7 @@ export default function Admin() {
   // showForm liegen hier), damit ein versehentlicher Wechsel nichts verwirft.
   function selectTab(id) {
     setOpenSection(null)
+    setSorting(false)
     setSearchParams(id === 'aufgaben' ? {} : { tab: id }, { replace: true })
   }
 
@@ -261,7 +264,7 @@ export default function Admin() {
             {/* Löschen liegt abgesetzt unter dem Speichern und fragt nach
                 (DESIGN.md, Bedienmuster 4). */}
             <div className="border-t border-outline pt-3">
-              <Button type="button" variant="ghost" className="w-full min-h-11 text-danger" onClick={deleteEditedTask} data-testid="task-delete">Aufgabe löschen</Button>
+              <Button type="button" variant="dangerGhost" className="w-full min-h-11" onClick={deleteEditedTask} data-testid="task-delete">Aufgabe löschen</Button>
             </div>
           </form>
         </div>
@@ -299,6 +302,8 @@ export default function Admin() {
                   onGlobalPauseChanged={handleGlobalPause}
                   pauseOpen={openSection === 'global-pause'}
                   onTogglePause={() => toggleSection('global-pause')}
+                  sorting={sorting}
+                  onSortingChange={setSorting}
                 />
               </>
             )}

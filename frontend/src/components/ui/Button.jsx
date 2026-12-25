@@ -10,6 +10,10 @@ const VARIANTS = {
   secondary: 'bg-transparent text-ink border border-outline-strong hover:bg-surface-container-high',
   ghost: 'bg-transparent text-ink hover:bg-surface-container-high',
   danger: 'bg-danger text-on-danger',
+  // Ruhiger Löschen-Knopf im Bearbeiten-Dialog (DESIGN.md, Bedienmuster 4):
+  // rot beschriftet, aber nicht gefüllt. `ghost` mit `text-danger` genügt
+  // nicht, weil die Textfarbe der Variante gewinnt.
+  dangerGhost: 'bg-transparent text-danger hover:bg-danger-container',
 }
 
 const SIZES = {

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -9,6 +9,7 @@ import StorageLocationChips from '../components/storage/StorageLocationChips.jsx
 import ManageLocationsModal from '../components/storage/ManageLocationsModal.jsx'
 import ItemFormModal from '../components/storage/ItemFormModal.jsx'
 import Card from '../components/ui/Card.jsx'
+import SortBanner from '../components/ui/SortBanner.jsx'
 
 // Persönlicher, geräteweiser Anzeigemodus (wie Zoom-Stufe/Design) - keine
 // geteilte Haushalts-Einstellung. Ändert nie den gespeicherten sortOrder,
@@ -28,6 +29,10 @@ export default function Storage() {
   const [sortMode, setSortMode] = useState(() => localStorage.getItem(SORT_MODE_KEY) || 'manual')
   const [activeLocationId, setActiveLocationId] = useState(() => localStorage.getItem(ACTIVE_LOCATION_KEY) || null)
   const [manageLocationsOpen, setManageLocationsOpen] = useState(false)
+  // "Reihenfolge ändern": Nur dann zeigen Kategorien und Artikel Griffe
+  // (DESIGN.md, Bedienmuster 8). Bewusst nicht gespeichert - nach dem
+  // Neuladen ist wieder Alltag.
+  const [arranging, setArranging] = useState(false)
   const [modalTarget, setModalTarget] = useState(null) // { categoryId, item? }
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -60,8 +65,24 @@ export default function Storage() {
 
   function setMode(mode) {
     setSortMode(mode)
+    // Im Auffüll-Modus gibt es nichts zu sortieren.
+    if (mode !== 'manual') setArranging(false)
     localStorage.setItem(SORT_MODE_KEY, mode)
   }
+
+  // Nach "Fertig" liegt der Fokus wieder auf "Reihenfolge ändern" (beim
+  // Einschalten setzt SortBanner ihn auf "Fertig").
+  const arrangeButtonRef = useRef(null)
+  const wasArranging = useRef(false)
+  useEffect(() => {
+    if (!arranging && wasArranging.current) arrangeButtonRef.current?.focus()
+    wasArranging.current = arranging
+  }, [arranging])
+
+  // Erst ab zwei Kategorien oder zwei Artikeln in einer Kategorie gibt es
+  // etwas zu sortieren.
+  const activeCategories = locations?.find(l => l.id === activeLocationId)?.categories ?? []
+  const canArrange = activeCategories.length > 1 || activeCategories.some(c => c.items.length > 1)
 
   async function handleLocationDragEnd(event) {
     const { active, over } = event
@@ -154,6 +175,16 @@ export default function Storage() {
               </div>
             </Card>
 
+            {sortMode === 'manual' && (arranging || canArrange) && (arranging ? (
+              <div className="mb-3">
+                <SortBanner hint="Zieh Kategorien und Artikel am Griff an ihren Platz." onDone={() => setArranging(false)} />
+              </div>
+            ) : (
+              <div className="flex justify-end -mt-2 mb-1">
+                <button ref={arrangeButtonRef} type="button" onClick={() => setArranging(true)} className="min-h-11 px-2 text-sm font-semibold text-primary hover:underline" data-testid="arrange-start">Reihenfolge ändern</button>
+              </div>
+            ))}
+
             {(() => {
               const activeLocation = locations.find(l => l.id === activeLocationId)
               if (!activeLocation) return null
@@ -161,6 +192,7 @@ export default function Storage() {
                 <LocationSection
                   location={activeLocation}
                   sortMode={sortMode}
+                  arranging={arranging}
                   autocomplete={autocomplete}
                   onChanged={load}
                   onAddItem={categoryId => setModalTarget({ categoryId })}

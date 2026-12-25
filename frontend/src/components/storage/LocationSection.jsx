@@ -8,7 +8,7 @@ import Button from '../ui/Button.jsx'
 
 // Kategorien innerhalb eines Lagerorts - Anlegen/Umsortieren offen für alle
 // Haushaltsmitglieder (nur Lagerorte selbst sind Admin-only, siehe TODO.md).
-export default function LocationSection({ location, sortMode, autocomplete, onChanged, onAddItem, onEditItem }) {
+export default function LocationSection({ location, sortMode, arranging = false, autocomplete, onChanged, onAddItem, onEditItem }) {
   const [categories, setCategories] = useState(location.categories)
   const [addingCategory, setAddingCategory] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
@@ -58,6 +58,7 @@ export default function LocationSection({ location, sortMode, autocomplete, onCh
               key={category.id}
               category={category}
               sortMode={sortMode}
+              arranging={arranging}
               onChanged={onChanged}
               onAddItem={() => onAddItem(category.id)}
               onEditItem={item => onEditItem(category.id, item)}
@@ -66,7 +67,7 @@ export default function LocationSection({ location, sortMode, autocomplete, onCh
         </SortableContext>
       </DndContext>
 
-      <div className="p-2 border-t border-outline">
+      {!arranging && <div className="p-2 border-t border-outline">
         {addingCategory ? (
           <form onSubmit={handleAddCategory} className="flex gap-2">
             <input
@@ -83,7 +84,7 @@ export default function LocationSection({ location, sortMode, autocomplete, onCh
         ) : (
           <button onClick={() => setAddingCategory(true)} className="min-h-11 px-2 -ml-2 text-xs text-primary hover:underline">+ Kategorie</button>
         )}
-      </div>
+      </div>}
 
       <datalist id="storage-category-names">
         {autocomplete.categoryNames.map(n => <option key={n} value={n} />)}

@@ -139,6 +139,9 @@ test('Verwaltung: Aufgabe bearbeiten und Rückfrage beim Löschen, Fokus kehrt z
   // Löschen fragt nach. Escape schließt nur die Rückfrage, nicht auch den
   // Dialog darunter, und der Fokus liegt wieder auf "Aufgabe löschen".
   const deleteButton = dialog.getByRole('button', { name: 'Aufgabe löschen' })
+  // Rot beschriftet, aber nicht gefüllt (war zeitweise schwarz).
+  await expect(deleteButton).toHaveClass(/text-danger/)
+  await expect(deleteButton).not.toHaveClass(/text-ink/)
   await deleteButton.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('confirm-dialog-confirm')).toBeVisible()
@@ -171,6 +174,20 @@ test('Verwaltung: Reiter per Tastatur, Haushalt und Anbindungen ohne Verstoß', 
   expect(await auditViolations(page)).toEqual([])
 
   // Jeden Abschnitt einmal öffnen; es ist immer höchstens einer offen.
+  // Dialog für eine Person: per Tastatur öffnen, prüfen, mit Escape schließen;
+  // der Fokus liegt danach wieder auf der Zeile.
+  await expandAdminSection(page, 'personen')
+  const personRow = page.locator('[data-testid="user-row"][data-user-email="e2e-plain@example.com"]')
+  await personRow.focus()
+  await page.keyboard.press('Enter')
+  const personDialog = page.getByRole('dialog', { name: 'E2E Plain User' })
+  await expect(personDialog).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(personDialog).toHaveCount(0)
+  await expect(personRow).toBeFocused()
+  await page.locator('#personen-header').click()
+
   for (const id of ['personen', 'erinnerungszeiten', 'fairness']) {
     await expandAdminSection(page, id)
     await expect(page.locator('[data-testid^="disclosure-"] > h2 > button[aria-expanded="true"]')).toHaveCount(1)
@@ -325,6 +342,203 @@ test('Vorrat mit Artikeln: Einkaufsliste und Dialog ohne Verstoß, Fokus kehrt z
   await manageDialog.getByRole('button', { name: 'A11y-Vorratsort löschen' }).click()
   await page.getByTestId('confirm-dialog-confirm').click()
   await expect(page.getByText('A11y-Vorratsort')).toHaveCount(0)
+})
+
+// Kleinste Schrift je Seite. DESIGN.md: Nebentext 13 px, Navigation 12 px,
+// kleiner wird nichts gesetzt. Gemessen wird sichtbarer Text außerhalb von
+// Bildern (die Illustration im Kopf hat eine eigene Beschriftung).
+async function smallestFontSize(page) {
+  return page.evaluate(() => {
+    let min = Infinity
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim()) continue
+      const el = node.parentElement
+      if (!el || el.closest('svg') || !el.checkVisibility()) continue
+      min = Math.min(min, parseFloat(getComputedStyle(el).fontSize))
+    }
+    return min
+  })
+}
+
+test('Jede Seite hat einen eigenen Titel und keine Schrift unter 12 px', async ({ page }) => {
+  await page.goto('/login')
+  await expect(page).toHaveTitle('Anmelden – Haushalt')
+  await login(page)
+  for (const [testId, title] of [
+    ['nav-home', 'Aufgaben – Haushalt'],
+    ['nav-storage', 'Vorrat – Haushalt'],
+    ['nav-hall-of-fame', 'Ruhmeshalle – Haushalt'],
+    ['nav-admin', 'Verwaltung – Haushalt'],
+    ['nav-settings', 'Einstellungen – Haushalt'],
+  ]) {
+    await page.locator(`[data-testid="${testId}"]`).click()
+    await expect(page).toHaveTitle(title)
+    await expect(page.locator(`[data-testid="${testId}"]`)).toHaveAttribute('aria-current', 'page')
+    expect(await smallestFontSize(page), title).toBeGreaterThanOrEqual(12)
+  }
+  // Navigation 12 px, Nebentext 13 px.
+  await expect(page.locator('[data-testid="nav-settings"]')).toHaveCSS('font-size', '12px')
+  await expect(page.locator('main p.text-xs').first()).toHaveCSS('font-size', '13px')
+})
+
+test('Die Navigation passt auch bei 360 px Breite und 130 % Zoom ohne seitliches Scrollen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await login(page)
+  await page.evaluate(() => localStorage.setItem('zoom', '130'))
+  await page.goto('/settings')
+  await expect(page.locator('html')).toHaveCSS('font-size', '20.8px')
+  await expect(page.locator('[data-testid="nav-settings"]')).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBe(0)
+  await page.evaluate(() => localStorage.removeItem('zoom'))
+})
+
+// Sortieren mit der Tastatur (dnd-kit): Leertaste nimmt auf, Pfeil bewegt,
+// Leertaste legt ab. dnd-kit hängt seine Tastenbehandlung erst nach dem
+// Aufnehmen an und rechnet die Zielposition nach dem Bewegen neu; ohne kurze
+// Pausen überholen die Tastendrücke das.
+async function moveWithKeyboard(page, arrowKey) {
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(200)
+  await page.keyboard.press(arrowKey)
+  await page.waitForTimeout(200)
+  await page.keyboard.press('Space')
+}
+
+test('Vorrat: Griffe erscheinen erst nach „Reihenfolge ändern“, Sortieren per Tastatur', async ({ page }) => {
+  await login(page)
+  await page.locator('[data-testid="nav-storage"]').click()
+  await expect(page.getByRole('heading', { name: 'Vorrat' })).toBeVisible()
+
+  // Zwei Orte, eine Kategorie, zwei Artikel.
+  await page.getByRole('button', { name: /^(\+ Lagerort anlegen|Orte verwalten)$/ }).click()
+  const manageDialog = page.getByRole('dialog', { name: 'Orte verwalten' })
+  for (const name of ['A11y-Sortierort', 'A11y-Zweitort']) {
+    await page.getByRole('button', { name: '+ Lagerort', exact: true }).click()
+    await page.getByPlaceholder('Name des Lagerorts').fill(name)
+    await page.getByRole('button', { name: 'Anlegen', exact: true }).click()
+    await expect(manageDialog.getByText(name)).toBeVisible()
+  }
+
+  // Orte: Griffe erst nach "Sortieren"; dann kein Bearbeiten und kein Anlegen.
+  await expect(manageDialog.locator('[data-testid="location-drag-handle"]')).toHaveCount(0)
+  const sortToggle = manageDialog.locator('[data-testid="locations-sort-toggle"]')
+  await sortToggle.click()
+  await expect(sortToggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(sortToggle).toHaveText('Fertig')
+  await expect(manageDialog.locator('[data-testid="location-drag-handle"]')).toHaveCount(2)
+  await expect(manageDialog.getByRole('button', { name: /bearbeiten$/ })).toHaveCount(0)
+  await expect(manageDialog.getByRole('button', { name: '+ Lagerort', exact: true })).toHaveCount(0)
+  expect(await auditViolations(page)).toEqual([])
+  await sortToggle.click()
+  await expect(manageDialog.locator('[data-testid="location-drag-handle"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Schließen' }).click()
+
+  await page.getByRole('button', { name: 'A11y-Sortierort', exact: true }).click()
+  await page.getByRole('button', { name: '+ Kategorie' }).click()
+  await page.getByPlaceholder('Name der Kategorie').fill('A11y-Reihe')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+  // Mit einem Artikel gibt es nichts zu sortieren.
+  await page.getByRole('button', { name: '+ Artikel' }).click()
+  await page.getByLabel('Name').fill('A11y-Erster')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(page.locator('[data-testid="storage-item-row"]')).toHaveCount(1)
+  await expect(page.locator('[data-testid="arrange-start"]')).toHaveCount(0)
+  await page.getByRole('button', { name: '+ Artikel' }).click()
+  await page.getByLabel('Name').fill('A11y-Zweiter')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  const names = () => page.locator('[data-testid="storage-item-row"]').evaluateAll(els => els.map(el => el.getAttribute('data-item-name')))
+  await expect.poll(names).toEqual(['A11y-Erster', 'A11y-Zweiter'])
+
+  // Alltag: keine Griffe, Plus und Minus sind da.
+  await expect(page.locator('[data-testid="item-drag-handle"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="category-drag-handle"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'A11y-Erster: Menge erhöhen' })).toBeVisible()
+
+  // Sortieren ein: große Griffe, sonst nichts in der Zeile; Fokus auf "Fertig".
+  const arrange = page.locator('[data-testid="arrange-start"]')
+  await arrange.click()
+  await expect(page.locator('[data-testid="sort-done"]')).toBeFocused()
+  await expect(page.locator('[data-testid="item-drag-handle"]')).toHaveCount(2)
+  await expect(page.locator('[data-testid="category-drag-handle"]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /Menge erhöhen/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '+ Artikel' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '+ Kategorie' })).toHaveCount(0)
+  const size = await page.locator('[data-testid="item-drag-handle"]').first().boundingBox()
+  expect(size.width).toBeGreaterThanOrEqual(44)
+  expect(size.height).toBeGreaterThanOrEqual(44)
+  expect(await auditViolations(page)).toEqual([])
+
+  // Mit der Tastatur: Leertaste nimmt auf, Pfeil bewegt, Leertaste legt ab.
+  const reordered = page.waitForResponse(r => r.url().includes('/items/reorder') && r.request().method() === 'POST')
+  await page.locator('[data-testid="storage-item-row"][data-item-name="A11y-Zweiter"] [data-testid="item-drag-handle"]').focus()
+  await moveWithKeyboard(page, 'ArrowUp')
+  await reordered
+  await expect.poll(names).toEqual(['A11y-Zweiter', 'A11y-Erster'])
+
+  // "Was ist aufzufüllen" beendet das Sortieren; zurück im Alltag ohne Griffe.
+  await page.getByRole('button', { name: 'Was ist aufzufüllen' }).click()
+  await expect(page.locator('[data-testid="sort-banner"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="arrange-start"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Meine Sortierung' }).click()
+  await expect(page.locator('[data-testid="item-drag-handle"]')).toHaveCount(0)
+  await arrange.click()
+  await page.locator('[data-testid="sort-done"]').click()
+  await expect(arrange).toBeFocused()
+
+  // Die Reihenfolge ist gespeichert.
+  await page.reload()
+  await expect.poll(names).toEqual(['A11y-Zweiter', 'A11y-Erster'])
+
+  // Aufräumen.
+  await page.getByRole('button', { name: 'Orte verwalten' }).click()
+  for (const name of ['A11y-Sortierort', 'A11y-Zweitort']) {
+    await manageDialog.getByRole('button', { name: `${name} bearbeiten` }).click()
+    await manageDialog.getByRole('button', { name: `${name} löschen` }).click()
+    await page.getByTestId('confirm-dialog-confirm').click()
+    await expect(manageDialog.getByText(name)).toHaveCount(0)
+  }
+})
+
+test('Verwaltung: Sortieren der Aufgaben per Tastatur, ohne Verstoß', async ({ page }) => {
+  await login(page)
+  await page.locator('[data-testid="nav-admin"]').click()
+  const titles = () => page.locator('[data-testid="sortable-task"][data-task-title^="E2E "]').evaluateAll(els => els.map(el => el.getAttribute('data-task-title')))
+  await expect(page.locator('[data-testid="sortable-task"]').first()).toBeVisible()
+  const before = await titles()
+  expect(before.length).toBeGreaterThan(1)
+
+  const start = page.locator('[data-testid="sort-start"]').first()
+  await start.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-testid="sort-done"]')).toBeFocused()
+  // Solange sortiert wird: kein Anlegen, kein Pausieren, kein Bearbeiten.
+  await expect(page.getByRole('button', { name: '+ Neue Aufgabe' })).toHaveCount(0)
+  await expect(page.locator('#global-pause-header')).toHaveCount(0)
+  await expect(page.locator('[data-testid="task-edit"]')).toHaveCount(0)
+  expect(await auditViolations(page)).toEqual([])
+
+  // Erste Aufgabe eine Zeile nach unten und wieder zurück.
+  const handle = page.locator(`[data-testid="sortable-task"][data-task-title="${before[0]}"] [data-testid="drag-handle"]`)
+  for (const key of ['ArrowDown', 'ArrowUp']) {
+    const saved = page.waitForResponse(r => r.url().includes('/tasks/admin/reorder') && r.request().method() === 'POST')
+    await handle.focus()
+    await moveWithKeyboard(page, key)
+    await saved
+    if (key === 'ArrowDown') await expect.poll(titles).toEqual([before[1], before[0], ...before.slice(2)])
+  }
+  await expect.poll(titles).toEqual(before)
+
+  await page.keyboard.press('Tab') // weg vom Griff
+  await page.locator('[data-testid="sort-done"]').click()
+  await expect(start).toBeFocused()
+  // Reiterwechsel beendet das Sortieren.
+  await start.click()
+  await page.getByRole('tab', { name: 'Haushalt' }).click()
+  await page.getByRole('tab', { name: 'Aufgaben' }).click()
+  await expect(page.locator('[data-testid="sort-banner"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="task-edit"]').first()).toBeVisible()
 })
 
 // Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben

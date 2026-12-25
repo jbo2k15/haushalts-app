@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatQuantity } from '../../lib/quantity.js'
 import { api } from '../../api/client.js'
+import DragHandle from '../ui/DragHandle.jsx'
 
 // Ampel-Logik (TODO.md "Vorratsschrank-Verwaltung"): neutral (gut) ->
 // warning-Token (niedrig, > 0 aber <= Mindestmenge) -> danger-Token (leer).
@@ -13,9 +14,9 @@ function quantityClass(quantity, minQuantity) {
 }
 
 // Reine Darstellungs-Komponente (Menge, Ampel-Farbe) - ohne eigenes
-// Drag&Drop. Wird sowohl direkt (Auffüll-Sortiermodus, keine Sortable-
-// Umgebung vorhanden) als auch von SortableStorageItem (manueller Modus,
-// innerhalb eines dnd-kit SortableContext) verwendet.
+// Drag&Drop. Wird sowohl direkt (Alltag, keine Sortable-Umgebung vorhanden)
+// als auch von SortableStorageItem (Sortieren eingeschaltet, innerhalb eines
+// dnd-kit SortableContext) verwendet; nur dort gibt es dragHandleProps.
 export default function StorageItemRow({ item, defaultMinQuantity, onChanged, onEdit, dragHandleProps, setNodeRef, style }) {
   // Optimistische Anzeige, solange Aenderungen noch nicht gespeichert sind -
   // kein dauerhafter lokaler Mengen-State. item.quantity bleibt sonst die
@@ -96,11 +97,20 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     onEdit(shown != null ? { quantity: shown } : undefined)
   }
 
+  // Sortieren eingeschaltet (DESIGN.md, Bedienmuster 8): nur Griff, Name und
+  // Menge. Plus und Minus fehlen bewusst, damit beim Ziehen nichts verstellt wird.
+  if (dragHandleProps) {
+    return (
+      <div ref={setNodeRef} style={style} className="flex items-center gap-3 px-3 py-2 border-t border-outline bg-surface-container" data-testid="storage-item-row" data-item-name={item.name}>
+        <DragHandle label={`${item.name} verschieben`} handleProps={dragHandleProps} testId="item-drag-handle" />
+        <span className="flex-1 min-w-0 text-sm text-ink break-words">{item.name}</span>
+        <span className={`shrink-0 text-sm font-medium min-w-[2rem] text-center ${quantityClass(quantity, minQuantity)}`} data-testid="item-quantity">{formatQuantity(quantity)}</span>
+      </div>
+    )
+  }
+
   return (
-    <div ref={setNodeRef} style={style} className="flex items-center gap-2 px-3 py-2 border-t border-outline" data-testid="storage-item-row" data-item-name={item.name}>
-      {dragHandleProps && (
-        <span {...dragHandleProps} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing text-sm" data-testid="item-drag-handle">⠿</span>
-      )}
+    <div className="flex items-center gap-2 px-3 py-2 border-t border-outline" data-testid="storage-item-row" data-item-name={item.name}>
       {/* Ein Tipp auf den Namen öffnet das Bearbeiten; dort liegt auch das
           Löschen (DESIGN.md, Bedienmuster 4). Der Name bricht um, statt
           abgeschnitten zu werden; die Einheit steht darunter. */}
