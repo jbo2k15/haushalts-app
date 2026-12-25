@@ -8,6 +8,19 @@ export default defineConfig({
     setupFiles: ['./tests/setup.js'],
     fileParallelism: false,
     testTimeout: 30000,
+    coverage: {
+      provider: 'v8',
+      // Alle Quelldateien zählen, auch solche, die kein Test lädt - sonst
+      // sähe eine ungetestete Datei wie "nicht vorhanden" aus.
+      include: ['src/**/*.js'],
+      reporter: ['text-summary', 'text'],
+      // Untergrenze knapp unter dem gemessenen Stand vom 25.12.2026 (Zeilen
+      // 93,0 %, Anweisungen 90,8 %, Funktionen 91,9 %, Zweige 86,6 %). Sie soll
+      // nur verhindern, dass größere Stücke ungetestet dazukommen. Steigt die
+      // Abdeckung dauerhaft, die Werte nachziehen; gesenkt werden sie nicht,
+      // um einen Lauf grün zu bekommen.
+      thresholds: { lines: 91, statements: 89, functions: 90, branches: 85 },
+    },
     env: {
       NODE_ENV: 'test',
       TZ: 'UTC',

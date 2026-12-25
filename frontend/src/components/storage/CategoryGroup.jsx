@@ -18,7 +18,7 @@ function forDisplay(items, sortMode) {
   return [...items].sort((a, b) => a.quantity - b.quantity)
 }
 
-export default function CategoryGroup({ category, sortMode, autocomplete, onChanged, onAddItem, onEditItem }) {
+export default function CategoryGroup({ category, sortMode, onChanged, onAddItem, onEditItem }) {
   const dialog = useDialog()
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: category.id })
   const style = { transform: CSS.Transform.toString(transform), transition }

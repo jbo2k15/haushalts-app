@@ -126,7 +126,7 @@ function requestIdOf(res) {
 }
 
 async function failureDetail(res, config) {
-  let body = ''
+  let body
   try {
     body = typeof res.text === 'function' ? String(await res.text()) : ''
   } catch {

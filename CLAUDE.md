@@ -8,7 +8,8 @@ Familien-PWA für Haushaltsaufgaben und Vorrat. Das Repository ist **öffentlich
 # Backend (Vitest, läuft bewusst nacheinander gegen eine Wegwerf-Datenbank test.db)
 cd backend && npm test
 npx vitest run tests/routes/auth.test.js      # eine Datei
-npm run test:coverage                         # mit Abdeckung
+npm run test:coverage                         # mit Abdeckung; so läuft es in der CI
+npm run lint                                  # ESLint, auch in frontend/
 
 # Frontend (Playwright startet Backend :3101 und Frontend :4173 selbst)
 cd frontend && npm run test:e2e
@@ -17,7 +18,7 @@ npm run build
 ```
 
 - Node 26 und **npm 12 oder neuer**, wie in CI und Docker. Ältere npm-Versionen schreiben die Lockfiles um und führen Installationsskripte anders aus (`allowScripts` in `backend/package.json`).
-- Es gibt keinen Linter und keinen Formatierer. Stil vom umgebenden Code übernehmen.
+- ESLint prüft auf echte Fehler, nicht auf Formatierung. Einen Formatierer gibt es nicht: Stil vom umgebenden Code übernehmen.
 - Vor „fertig“ immer den Skill `/verify` durchlaufen. Er kennt auch den Weg für Umgebungen ohne Prisma-Download (Cloud-Sitzungen).
 
 ## Aufbau
@@ -35,6 +36,8 @@ npm run build
 - **Eingaben:** Jede Route prüft Typ und Inhalt selbst und antwortet mit 400 oder 401. Ein 500 bei fehlender oder falsch typisierter Eingabe ist ein Fehler (`tests/routes/malformed-input.test.js`).
 - **Barrierefreiheit:** `frontend/e2e/a11y.spec.js` prüft mit axe-core gegen WCAG 2.1 AA. Bedienelemente brauchen einen Namen, Dialoge Rolle und Escape.
 - Rate-Limits sind bei `NODE_ENV=test` aus. Ihr Verhalten prüft `tests/routes/rate-limit.test.js`.
+- **Abdeckung:** Die CI bricht ab, wenn die Backend-Abdeckung unter die Untergrenzen in `backend/vitest.config.js` fällt. Neue Logik bringt ihre Tests mit; die Grenzen werden nicht gesenkt, um einen Lauf grün zu bekommen.
+- **Geheimnisse:** Die CI prüft die ganze Historie mit gitleaks. Ausnahmen stehen in `.gitleaks.toml` und brauchen dort eine Begründung.
 
 ## Sprache
 
@@ -48,7 +51,7 @@ npm run build
 - **Angewandte Migrationen nie ändern.** Immer eine neue Migration anlegen.
 - **`docs/` ist von Git ausgeschlossen** (interne Notizen). Doku für das Repository liegt in der Wurzel (`README.md`, `TODO.md`, `SCHNITTSTELLE-*.md`).
 - Kein `npm audit fix --force`. Bekannte, bewusst offene Funde stehen in `TODO.md`.
-- Keine Prüfung abschalten, um einen Lauf grün zu bekommen: kein `.skip`, keine gelockerte Sicherheits- oder Rechteprüfung, kein `--no-verify`.
+- Keine Prüfung abschalten, um einen Lauf grün zu bekommen: kein `.skip`, keine gelockerte Sicherheits- oder Rechteprüfung, kein `--no-verify`, kein `eslint-disable` ohne Begründung in der Zeile darüber.
 - Tags und GitHub-Releases legt der Betreiber an. Der Ablauf steht im Skill `/release`.
 
 ## Arbeitsweise

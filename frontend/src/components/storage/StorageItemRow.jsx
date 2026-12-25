@@ -85,6 +85,9 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   }
 
   // Beim Verlassen der Seite nichts verlieren: offene Aenderung sofort senden.
+  // Bewusst ohne `flush` in der Liste: Der Aufräumer soll genau einmal beim
+  // Entfernen der Zeile laufen. `flush` liest nur Refs und die feste Artikel-ID.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (timerRef.current) flush() }, [])
 
   function handleEdit() {

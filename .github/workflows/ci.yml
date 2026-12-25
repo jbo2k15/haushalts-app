@@ -37,6 +37,52 @@ jobs:
         working-directory: frontend
         run: npm audit --audit-level=critical
 
+  lint:
+    name: Lint (ESLint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: npm wie im Docker-Image
+        run: npm install -g npm@latest
+      # ESLint braucht nur die Pakete selbst, keine Installationsskripte
+      # (kein Prisma-Client, kein better-sqlite3-Build).
+      - name: Backend
+        working-directory: backend
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+
+  # Prüft die GESAMTE Historie auf versehentlich eingecheckte Geheimnisse. Der
+  # lokale Hook (.githooks/pre-commit) greift nur dort, wo gitleaks installiert
+  # ist, und gar nicht bei Commits aus Cloud-Sitzungen oder von Dependabot.
+  # Kein Fremd-Action: gitleaks wird aus dem Quelltext einer festen Version
+  # gebaut; `go install` prüft den Inhalt gegen die Go-Prüfsummendatenbank.
+  # Regeln und Ausnahmen: .gitleaks.toml. Ausgabe mit --redact, weil die Logs
+  # dieses öffentlichen Repositorys öffentlich sind.
+  secrets:
+    name: Geheimnisse (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: gitleaks v8.30.1 bauen
+        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Historie prüfen
+        run: |
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
+
   backend-tests:
     name: Backend (Vitest)
     runs-on: ubuntu-latest
@@ -62,7 +108,8 @@ jobs:
       # (file:./test.db) + JWT_SECRET inline, tests/global-setup.js legt die
       # Test-DB an - kein .env noetig.
       - run: npm ci
-      - run: npm test
+      # Mit Abdeckungsmessung; die Untergrenzen stehen in backend/vitest.config.js.
+      - run: npm run test:coverage
 
   e2e:
     name: Frontend E2E (Playwright)
@@ -115,7 +162,7 @@ jobs:
   # "in progress" waere (needs garantiert Gruen).
   deploy:
     name: Deploy (self-hosted)
-    needs: [audit, backend-tests, e2e]
+    needs: [audit, lint, secrets, backend-tests, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, proxmox-prod]
     concurrency:

@@ -58,7 +58,6 @@ export default function LocationSection({ location, sortMode, autocomplete, onCh
               key={category.id}
               category={category}
               sortMode={sortMode}
-              autocomplete={autocomplete}
               onChanged={onChanged}
               onAddItem={() => onAddItem(category.id)}
               onEditItem={item => onEditItem(category.id, item)}

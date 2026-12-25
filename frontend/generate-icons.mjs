@@ -28,7 +28,6 @@ function generateIcon(size) {
   const baseY = s * 0.82
   const roofTip = s * 0.18
   const houseW = s * 0.62
-  const houseH = s * 0.38
 
   // House walls
   const wallLeft = cx - houseW / 2

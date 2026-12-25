@@ -127,7 +127,9 @@ export function createApp() {
     }
   })
 
-  app.use((err, req, res, next) => {
+  // Express erkennt einen Fehler-Handler an genau vier Parametern; der vierte
+  // wird nicht gebraucht, muss aber dastehen.
+  app.use((err, req, res, _next) => {
     const status = err.status || err.statusCode || 500
     // Konstanter Format-String: req.path darf keine %-Platzhalter einschleusen.
     if (status >= 500) console.error('%s %s →', req.method, req.path, err.message)
