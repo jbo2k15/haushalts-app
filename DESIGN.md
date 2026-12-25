@@ -44,7 +44,7 @@ Vorhandene Bausteine verwenden, bevor ein neuer entsteht (`frontend/src/componen
 
 - **`Button`**: `primary` höchstens einmal je Ansicht oder Dialog. `secondary` für die ruhige Alternative, auch für „Abbrechen“. `ghost` für Nebenwege. `danger` nur für das endgültige Bestätigen einer Löschung, `dangerGhost` für den abgesetzten Löschen-Knopf im Bearbeiten-Dialog.
 - **`Card`**, **`Badge`** (Töne statt eigener Farben), **`Switch`** (für Ein/Aus, das sofort gilt).
-- **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` (Escape, kein Mitscrollen, Fokus zurück zum Auslöser).
+- **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` mit `dialogRef` (Escape, kein Mitscrollen, Fokus in den Dialog, Tab bleibt im Dialog, Fokus zurück zum Auslöser).
 - **`Tabs`**: Reiter innerhalb einer Seite (Pfeiltasten wechseln, der Reiter steht in der Adresse). **`Disclosure`**: aufklappbare Zeile mit Titel und aktuellem Stand; mehrere stehen untereinander in einer `Card`, höchstens eine ist offen.
 - **`DragHandle`** und **`SortBanner`**: Griff (44 px) und Hinweis mit „Fertig“ für das Sortieren, siehe Bedienmuster 8.
 - **Symbole**: `lucide-react`. Emojis nur als Schmuck und dann mit `aria-hidden`.

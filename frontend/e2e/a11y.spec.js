@@ -182,6 +182,10 @@ test('Verwaltung: Reiter per Tastatur, Haushalt und Anbindungen ohne Verstoß', 
   await page.keyboard.press('Enter')
   const personDialog = page.getByRole('dialog', { name: 'E2E Plain User' })
   await expect(personDialog).toBeVisible()
+  await expect(personDialog).toBeFocused()
+  // Der Schalter ist 44 x 44 px antippbar, auch wenn die Bahn schmaler aussieht.
+  const access = await personDialog.getByRole('switch', { name: 'Darf sich anmelden' }).boundingBox()
+  expect(Math.min(access.width, access.height)).toBeGreaterThanOrEqual(44)
   expect(await auditViolations(page)).toEqual([])
   await page.keyboard.press('Escape')
   await expect(personDialog).toHaveCount(0)
@@ -385,12 +389,17 @@ test('Jede Seite hat einen eigenen Titel und keine Schrift unter 12 px', async (
 test('Die Navigation passt auch bei 360 px Breite und 130 % Zoom ohne seitliches Scrollen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await login(page)
+  // Ohne Zoom: 12 px auch auf dem schmalen Gerät.
+  await expect(page.locator('[data-testid="nav-settings"]')).toHaveCSS('font-size', '12px')
   await page.evaluate(() => localStorage.setItem('zoom', '130'))
   await page.goto('/settings')
   await expect(page.locator('html')).toHaveCSS('font-size', '20.8px')
   await expect(page.locator('[data-testid="nav-settings"]')).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBe(0)
+  // Alle fünf Wörter der Navigation sind ganz zu lesen, keines ist gekürzt.
+  const cut = await page.locator('nav[aria-label="Hauptnavigation"] button span').evaluateAll(els => els.filter(el => el.scrollWidth > el.clientWidth).map(el => el.textContent))
+  expect(cut).toEqual([])
   await page.evaluate(() => localStorage.removeItem('zoom'))
 })
 
@@ -425,7 +434,6 @@ test('Vorrat: Griffe erscheinen erst nach „Reihenfolge ändern“, Sortieren p
   await expect(manageDialog.locator('[data-testid="location-drag-handle"]')).toHaveCount(0)
   const sortToggle = manageDialog.locator('[data-testid="locations-sort-toggle"]')
   await sortToggle.click()
-  await expect(sortToggle).toHaveAttribute('aria-pressed', 'true')
   await expect(sortToggle).toHaveText('Fertig')
   await expect(manageDialog.locator('[data-testid="location-drag-handle"]')).toHaveCount(2)
   await expect(manageDialog.getByRole('button', { name: /bearbeiten$/ })).toHaveCount(0)

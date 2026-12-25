@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { api } from '../../api/client.js'
 import Button from '../ui/Button.jsx'
 import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
@@ -18,7 +18,8 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
   const [unit, setUnit] = useState(item?.unit ?? '')
   const [minQuantity, setMinQuantity] = useState(quantityInputValue(item?.minQuantity))
   const [error, setError] = useState('')
-  useDialogBehavior(true, onClose)
+  const dialogRef = useRef(null)
+  useDialogBehavior(true, onClose, dialogRef)
   const dialog = useDialog()
 
   // Löschen liegt hier im Bearbeiten-Dialog statt in der Zeile neben "+"
@@ -72,9 +73,11 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         onSubmit={handleSubmit}
         onClick={e => e.stopPropagation()}
-        className="bg-surface-container rounded-modal w-full max-w-sm p-4 space-y-3"
+        className="bg-surface-container rounded-modal w-full max-w-sm p-4 space-y-3 focus:outline-hidden"
         role="dialog"
         aria-modal="true"
         aria-label={item ? 'Artikel bearbeiten' : 'Neuer Artikel'}

@@ -25,18 +25,34 @@ test('admin can approve and then lock a pending user', async ({ page }) => {
   await login(page)
 
   await openAdminSection(page, 'haushalt', 'personen')
-  await expect(page.locator('#personen-header')).toContainText('1 wartet')
+  await expect(page.locator('#personen-header')).toContainText('1 ohne Zugriff')
 
   // In der Liste stehen keine Aktionen mehr, nur der Stand.
   await expect(page.locator('[data-testid="user-row"] [data-testid="delete-user"]')).toHaveCount(0)
   const { row, dialog } = await openPerson(page, 'e2e-pending@example.com')
   await expect(row).toHaveAttribute('data-user-approved', 'false')
-  await expect(row).toContainText('Wartet auf Freischaltung')
+  // Die Liste behauptet nicht "neu": Ob jemand auf die Freischaltung wartet
+  // oder vor der ersten Anmeldung gesperrt wurde, ist nicht zu unterscheiden.
+  await expect(row).toContainText('Ohne Zugriff')
+  await expect(row).toContainText('Noch nie angemeldet')
+  await expect(dialog).toContainText('hat keinen Zugriff auf die App und war noch nie angemeldet')
+
+  // Der Dialog übernimmt den Fokus und hält ihn: Tab läuft im Kreis und
+  // erreicht die verdeckte Seite dahinter nicht.
+  await expect(dialog).toBeFocused()
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
+  }
+  await page.keyboard.press('Shift+Tab')
+  expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
 
   // Approving a pending user needs no confirmation.
   await dialog.getByRole('button', { name: 'Freischalten' }).click()
   await expect(row).toHaveAttribute('data-user-approved', 'true')
-  await expect(page.locator('#personen-header')).not.toContainText('wartet')
+  await expect(page.locator('#personen-header')).not.toContainText('ohne Zugriff')
+  // Der Knopf ist verschwunden; der Fokus bleibt im Dialog statt ins Leere zu fallen.
+  await expect(dialog).toBeFocused()
   const access = dialog.getByRole('switch', { name: 'Darf sich anmelden' })
   await expect(access).toHaveAttribute('aria-checked', 'true')
 
@@ -50,7 +66,7 @@ test('admin can approve and then lock a pending user', async ({ page }) => {
   await access.click()
   await page.locator('[data-testid="confirm-dialog-confirm"]').click()
   await expect(row).toHaveAttribute('data-user-approved', 'false')
-  // Noch nie angemeldet und ohne Zugriff: gilt wieder als wartend.
+  await expect(row).toContainText('Ohne Zugriff')
   await expect(dialog.getByRole('button', { name: 'Freischalten' })).toBeVisible()
 
   // Schließen gibt den Fokus an die Zeile zurück.

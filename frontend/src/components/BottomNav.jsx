@@ -40,13 +40,15 @@ export default function BottomNav() {
             data-testid={testid}
             onClick={() => navigate(path, replace ? { replace: true } : undefined)}
             aria-current={active ? 'page' : undefined}
-            className={`flex-auto min-w-0 min-h-[3.25rem] flex flex-col items-center justify-center gap-0.5 px-1 py-2 text-[0.75rem] font-medium transition-colors ${
+            className={`flex-auto min-w-0 min-h-[3.25rem] flex flex-col items-center justify-center gap-0.5 px-[3px] py-2 text-[length:min(0.75rem,3.4vw)] font-medium transition-colors ${
               active ? 'text-primary' : 'text-ink-faint'
             }`}
           >
             <Icon size={22} strokeWidth={active ? 2.4 : 2} aria-hidden="true" />
-            {/* Bei großem Zoom auf schmalen Geräten kürzt sich ein Wort, statt
-                die Seite seitlich scrollen zu lassen. */}
+            {/* 12 px, mit dem Zoom skalierend, aber höchstens so groß, dass
+                alle fünf Wörter nebeneinander passen (3,4 % der Breite; der
+                seitliche Abstand ist dafür fest und wächst nicht mit). Das
+                Kürzen ist nur das Netz für sehr schmale Fenster. */}
             <span className="max-w-full truncate">{label}</span>
           </button>
         )

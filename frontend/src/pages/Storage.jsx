@@ -73,9 +73,12 @@ export default function Storage() {
   // Nach "Fertig" liegt der Fokus wieder auf "Reihenfolge ändern" (beim
   // Einschalten setzt SortBanner ihn auf "Fertig").
   const arrangeButtonRef = useRef(null)
+  const manualButtonRef = useRef(null)
   const wasArranging = useRef(false)
   useEffect(() => {
-    if (!arranging && wasArranging.current) arrangeButtonRef.current?.focus()
+    // Gibt es am gewählten Ort nichts mehr zu sortieren, fehlt der Knopf;
+    // dann nimmt "Meine Sortierung" den Fokus.
+    if (!arranging && wasArranging.current) (arrangeButtonRef.current ?? manualButtonRef.current)?.focus()
     wasArranging.current = arranging
   }, [arranging])
 
@@ -159,6 +162,7 @@ export default function Storage() {
             <Card className="p-2 mb-3">
               <div className="flex gap-2">
                 <button
+                  ref={manualButtonRef}
                   onClick={() => setMode('manual')}
                   aria-pressed={sortMode === 'manual'}
                   className={`flex-1 min-h-11 rounded-control border text-xs font-medium transition-colors ${sortMode === 'manual' ? 'bg-primary border-primary text-on-primary' : 'bg-surface-container-high border-outline text-ink-muted hover:border-primary'}`}

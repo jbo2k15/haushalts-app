@@ -2,13 +2,16 @@ import { ChevronRight } from 'lucide-react'
 import Card from '../ui/Card.jsx'
 import Badge from '../ui/Badge.jsx'
 
-// Wer noch nie angemeldet war und keinen Zugriff hat, wartet auf die
-// Freischaltung; wer schon einmal aktiv war, wurde gesperrt. Ein eigenes Feld
-// dafür gibt es nicht, deshalb diese Ableitung an einer Stelle.
+// Ohne Zugriff ist, wer nicht freigeschaltet ist. War die Person schon einmal
+// aktiv, wurde sie sicher gesperrt ('locked'). War sie es nie ('pending'), ist
+// es meist eine neue Registrierung, kann aber auch ein Konto sein, das vor der
+// ersten Anmeldung gesperrt wurde - ein eigenes Feld dafür gibt es nicht.
+// Deshalb behauptet die Oberfläche dort nicht "neu", sondern beschreibt nur,
+// was sicher ist.
 export function accessState(userRecord) {
   if (userRecord.kind === 'profile') return 'profile'
   if (userRecord.approved) return 'active'
-  return userRecord.lastActiveAt ? 'locked' : 'waiting'
+  return userRecord.lastActiveAt ? 'locked' : 'pending'
 }
 
 function Avatar({ name }) {
@@ -29,7 +32,7 @@ export default function UsersTab({ users, currentUserId, onOpen }) {
         const isSelf = userRecord.id === currentUserId
         const state = accessState(userRecord)
         const sub = state === 'profile' ? 'Profil ohne Anmeldung'
-          : state === 'waiting' ? 'Wartet auf Freischaltung'
+          : state === 'pending' ? 'Noch nie angemeldet'
           : state === 'locked' ? 'Gesperrt'
           : userRecord.email
         const content = (
@@ -44,8 +47,7 @@ export default function UsersTab({ users, currentUserId, onOpen }) {
                 {userRecord.role === 'admin' && <Badge tone="primary">Admin</Badge>}
                 {isSelf && <Badge tone="neutral">Du</Badge>}
                 {state === 'profile' && <Badge tone="neutral">Profil</Badge>}
-                {state === 'waiting' && <Badge tone="warning">Neu</Badge>}
-                {state === 'locked' && <Badge tone="neutral">Gesperrt</Badge>}
+                {(state === 'pending' || state === 'locked') && <Badge tone="warning">Ohne Zugriff</Badge>}
               </span>
               <span className="block text-xs text-ink-muted break-all">{sub}</span>
             </span>

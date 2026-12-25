@@ -18,13 +18,11 @@ export default function HouseholdTab({
 }) {
   const fairness = useFairnessConfig()
   const people = users.filter(u => u.kind !== 'profile')
-  const waiting = people.filter(u => accessState(u) === 'waiting').length
-  const locked = people.filter(u => accessState(u) === 'locked').length
+  const noAccess = people.filter(u => ['pending', 'locked'].includes(accessState(u))).length
 
   const usersSummary = usersStatus !== 'ok' ? statusText(usersStatus) : [
     people.length === 1 ? '1 Person' : `${people.length} Personen`,
-    waiting > 0 && (waiting === 1 ? '1 wartet' : `${waiting} warten`),
-    locked > 0 && `${locked} gesperrt`,
+    noAccess > 0 && `${noAccess} ohne Zugriff`,
     registrationEnabled === null ? null : `Registrierung ${registrationEnabled ? 'an' : 'aus'}`,
   ].filter(Boolean).join(' · ')
 

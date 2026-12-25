@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DndContext, closestCenter } from '@dnd-kit/core'
 import { MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
@@ -18,7 +18,8 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
   const [newLocationName, setNewLocationName] = useState('')
   // Griffe erscheinen erst nach "Sortieren" (DESIGN.md, Bedienmuster 8).
   const [sorting, setSorting] = useState(false)
-  useDialogBehavior(true, onClose)
+  const dialogRef = useRef(null)
+  useDialogBehavior(true, onClose, dialogRef)
 
   const sensors = useSensors(
     useSensor(MouseSensor),
@@ -37,8 +38,10 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={e => e.stopPropagation()}
-        className="bg-surface-container rounded-modal w-full max-w-sm p-4 space-y-3 max-h-[80vh] overflow-y-auto"
+        className="bg-surface-container rounded-modal w-full max-w-sm p-4 space-y-3 max-h-[80vh] overflow-y-auto focus:outline-hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Orte verwalten"
@@ -46,7 +49,7 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
         <div className="flex items-center justify-between">
           <h2 className="flex-1 text-sm font-semibold text-ink">Orte verwalten</h2>
           {locations.length > 1 && (
-            <button type="button" onClick={() => setSorting(s => !s)} aria-pressed={sorting} className="min-h-11 -my-2 px-2 text-sm font-semibold text-primary hover:underline" data-testid="locations-sort-toggle">
+            <button type="button" onClick={() => setSorting(s => !s)} className="min-h-11 -my-2 px-2 text-sm font-semibold text-primary hover:underline" data-testid="locations-sort-toggle">
               {sorting ? 'Fertig' : 'Sortieren'}
             </button>
           )}
