@@ -65,7 +65,7 @@ cd frontend
 DB_FROM_MIGRATIONS=1 PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
-Der Lauf enthält `e2e/a11y.spec.js` (axe-core, WCAG 2.1 AA). Bekannte Grenze: Die Testdaten sind dünn, die Prüfung sieht nur das helle Design und keine Dialoge. Bei sichtbaren Änderungen an der Oberfläche deshalb zusätzlich selbst hinsehen:
+Der Lauf enthält `e2e/a11y.spec.js` (axe-core, WCAG 2.1 AA): alle Hauptseiten hell und dunkel, den Vorrat mit Artikeln und Einkaufsliste, den Artikel-Dialog und die Fokus-Rückgabe nach Dialogen. Bekannte Grenze: Nicht jeder Dialog und nicht jeder aufgeklappte Abschnitt wird geöffnet, und axe findet nur einen Teil der Barrieren. Eine neue Seite oder ein neuer Dialog bekommt dort einen eigenen Eintrag. Bei sichtbaren Änderungen an der Oberfläche zusätzlich selbst hinsehen:
 
 - Seite im Browser öffnen und bedienen, hell und dunkel, bei 360 px Breite.
 - Nur mit der Tastatur: Ist alles erreichbar, ist der Fokus sichtbar, landet er nach einem Dialog wieder auf dem auslösenden Knopf?
