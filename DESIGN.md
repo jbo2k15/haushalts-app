@@ -1,0 +1,78 @@
+# Design-Leitlinie
+
+Wie die Oberfläche der Haushalts-App aussieht und sich verhält. Stand 25.12.2026. Die Herleitung des heutigen Aussehens steht in `REDESIGN.md` (abgeschlossener Plan); hier stehen die Regeln, die daraus gelten, und die Bedienmuster, die seither entschieden wurden. Warum die App so ist, wie sie ist: `PRODUKT.md`.
+
+## Grundhaltung
+
+Ruhig, warm, eindeutig. Die App wird am Handy bedient, oft mit einer Hand und nebenbei. Jede Ansicht hat eine Hauptaktion, und die ist sofort zu erkennen.
+
+Vorbild ist Material Design 3 als Anregung, nicht als Vorschrift.
+
+## Farben
+
+Farben kommen ausschließlich aus den Tokens in `frontend/src/index.css` (`--sys-*`, als Tailwind-Klassen wie `bg-primary`, `text-ink`). Kein fester Farbwert in einer Komponente, keine Tailwind-Standardfarbe wie `bg-orange-600`.
+
+| Rolle | Klasse | Wofür |
+|---|---|---|
+| Fläche | `surface`, `surface-container`, `surface-container-high` | Seitengrund, Karten, Kartenköpfe und Eingabefelder |
+| Hauptfarbe (Terrakotta) | `primary` / `on-primary`, `primary-container` | die eine Hauptaktion, aktiver Zustand, Links |
+| Zweitfarbe (Oliv) | `secondary-container` | Kategorie-Kennzeichen |
+| Gefahr | `danger`, `danger-container` | Löschen, Sperren, Fehler |
+| Hinweis | `warning-container`, `success-container`, `info-container` | Kennzeichen wie „knapp“, „erledigt“, „Mittel“ |
+| Schrift | `ink`, `ink-muted`, `ink-faint` | Text, Nebentext, Zusatzangaben |
+| Linien | `outline`, `outline-strong` | Trenner, Ränder von Feldern und Knöpfen |
+
+- Jedes Token hat einen hellen und einen dunklen Wert. Beide Designs sind gleichwertig; eine Änderung ist erst fertig, wenn sie in beiden geprüft ist.
+- Text braucht mindestens 4,5:1 Kontrast zum Grund, auch Nebentext.
+- Farbe trägt nie allein die Bedeutung: Ein Link im Fließtext ist unterstrichen, ein Zustand hat zusätzlich Text oder Symbol.
+
+## Form
+
+- Ecken: `rounded-control` (12 px) für Knöpfe und Felder, `rounded-card` (16 px) für Karten, `rounded-modal` (24 px) für Dialoge.
+- Tiefe: Karten heben sich über den Flächenton und eine feine Linie ab. Schatten (`shadow-e1`, `shadow-e2`) nur für Schwebendes wie Dialoge.
+- Abstand zum Seitenrand: 16 px. Zwischen Karten: 12 bis 16 px.
+
+## Schrift
+
+- Grundgröße 16 px am `html`-Element; der Zoom aus den Einstellungen skaliert alles mit. Deshalb Größen in `rem`-basierten Klassen, nie in festen Pixeln.
+- Bedientext und Listen: `text-sm` (14 px) oder größer. Nebentext: `text-xs` (12 px). Kleiner wird nichts gesetzt.
+- Kartenüberschriften: klein, halbfett, Großbuchstaben, in `ink-muted`.
+
+## Bausteine
+
+Vorhandene Bausteine verwenden, bevor ein neuer entsteht (`frontend/src/components/ui/`):
+
+- **`Button`**: `primary` höchstens einmal je Ansicht oder Dialog. `secondary` für die ruhige Alternative, auch für „Abbrechen“. `ghost` für Nebenwege. `danger` nur für das endgültige Bestätigen einer Löschung.
+- **`Card`**, **`Badge`** (Töne statt eigener Farben), **`Switch`** (für Ein/Aus, das sofort gilt).
+- **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` (Escape, kein Mitscrollen, Fokus zurück zum Auslöser).
+- **Symbole**: `lucide-react`. Emojis nur als Schmuck und dann mit `aria-hidden`.
+
+## Bedienmuster
+
+Entschieden am 25.12.2026, gültig für alle Ansichten:
+
+1. **Persönliches und Haushalt sind getrennt.** „Einstellungen“ enthält nur, was für die angemeldete Person und ihr Gerät gilt. Alles, was für den ganzen Haushalt gilt, steht in der „Verwaltung“, dort in Reitern (Aufgaben, Haushalt, Anbindungen). Das löst die frühere Aufteilung aus `REDESIGN.md` ab.
+2. **Lange Seiten klappen auf.** Abschnitte, die selten gebraucht werden, zeigen eine Zeile mit ihrem aktuellen Stand und öffnen sich auf Tipp. Niemand scrollt an fünf Abschnitten vorbei, um den sechsten zu finden.
+3. **Formulare fragen zuerst das Nötige.** Was fast immer reicht, steht oben; alles Weitere hinter „Mehr Optionen“. Vorbelegungen sind so gewählt, dass man sie meist stehen lassen kann.
+4. **Löschen steht nie neben einer häufigen Aktion.** Es liegt im Bearbeiten-Dialog, abgesetzt vom Speichern, und fragt nach. Ein Tipp auf eine Zeile öffnet das Bearbeiten.
+5. **Die Hauptaktion steht rechts oder unten und ist als einzige gefüllt.** „Abbrechen“ ist ruhig und steht daneben, nie an ihrer Stelle.
+6. **Worte statt Kürzel.** „Bearbeiten“ statt „Bearb.“. Kein Fachwort, wenn ein Satz es erklärt („Leer lassen, dann gilt der Wert der Kategorie“ statt „Kategorie-Default“). Ansprache in der Du-Form.
+7. **Rückmeldung ohne Dialog.** Eine Alltagsaktion wirkt sofort sichtbar und lässt sich zurücknehmen; sie fragt nicht nach.
+
+## Bedienbarkeit für alle
+
+- Antippbare Flächen sind mindestens 44 × 44 px groß. Ist das Symbol kleiner, wächst die Fläche darum.
+- Alles ist mit der Tastatur erreichbar, der Fokus ist sichtbar, und was in sich scrollt, lässt sich fokussieren.
+- Jedes Bedienelement hat einen Namen, der den sichtbaren Text enthält. Ein `aria-label` ergänzt, es ersetzt keinen sichtbaren Text.
+- Bewegung richtet sich nach `prefers-reduced-motion`.
+- Geprüft wird das in `frontend/e2e/a11y.spec.js` (axe-core, hell und dunkel). Eine neue Seite oder ein neuer Dialog bekommt dort einen Eintrag.
+
+## Noch nicht erreicht
+
+Die Regeln oben gelten für alles Neue. Der Bestand weicht an diesen Stellen noch ab:
+
+- Im Vorrat sind Plus, Minus und die Griffe kleiner als 44 px; „Löschen“ steht dort und in der Aufgabenliste noch in der Zeile.
+- „Einstellungen“ enthält noch die haushaltsweiten Abschnitte.
+- „Neue Aufgabe“ zeigt noch alle Angaben auf einmal.
+- Einzelne Angaben sind kleiner als 12 px gesetzt (Navigation, Zusatzangaben).
+- Der Seitentitel im Browser lautet auf allen Seiten gleich.
