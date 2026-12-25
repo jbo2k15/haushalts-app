@@ -2,6 +2,8 @@
 
 Familien-PWA für Haushaltsaufgaben und Vorrat. Das Repository ist **öffentlich**, der Betrieb ist privat (eigener Server). Hier steht nur, was sich nicht aus dem Code ergibt. Funktionen, Einrichtung und ENV-Variablen: `README.md`. Offene Punkte: `TODO.md`.
 
+**Vor jeder neuen Funktion und jedem Umbau der Oberfläche lesen:** `PRODUKT.md` (wofür die App da ist und was sie bewusst nicht ist) und `DESIGN.md` (Farben, Bausteine, Bedienmuster). Widerspricht ein Auftrag einer der beiden Dateien, das benennen und nachfragen, statt stillschweigend eine Seite zu wählen. Die Sicherheits-Leitlinie mit Bedrohungsbild liegt bewusst nicht im öffentlichen Repository, sondern beim Betreiber (lokal unter `docs/`).
+
 ## Befehle
 
 ```bash
@@ -20,6 +22,7 @@ npm run build
 - Node 26 und **npm 12 oder neuer**, wie in CI und Docker. Ältere npm-Versionen schreiben die Lockfiles um und führen Installationsskripte anders aus (`allowScripts` in `backend/package.json`).
 - ESLint prüft auf echte Fehler, nicht auf Formatierung. Einen Formatierer gibt es nicht: Stil vom umgebenden Code übernehmen.
 - Vor „fertig“ immer den Skill `/verify` durchlaufen. Er kennt auch den Weg für Umgebungen ohne Prisma-Download (Cloud-Sitzungen).
+- Vor jedem Vorschlag zum Mergen sieht der Agent `durchsicht` (`.claude/agents/durchsicht.md`) die Änderung an: ein zweites Paar Augen, das die Entstehung nicht kennt. Seine Befunde stehen im Text des Pull Requests, auch die, die bewusst nicht behoben wurden.
 
 ## Aufbau
 
@@ -27,7 +30,7 @@ npm run build
 - `backend/src/domain/`: Fachregeln (Aufgaben, Vorrat, Pausen, Fairness, Display). Wirft `httpError(status, 'deutsche Meldung')`; der zentrale Handler in `app.js` antwortet mit `{ error }`.
 - `backend/src/services/`: Zeitplan (`scheduler.js`), Push, Mail, externe Kalender und Wetter.
 - `backend/tests/` spiegelt `src/`. Jede neue Tabelle muss in `tests/setup.js` geleert werden.
-- `frontend/src/`: `pages/`, `components/`, `context/`, `hooks/`, `api/client.js`. Farben und Abstände nur über die Tokens `--sys-*` aus `index.css`, keine festen Farbwerte.
+- `frontend/src/`: `pages/`, `components/`, `context/`, `hooks/`, `api/client.js`. Farben und Abstände nur über die Tokens `--sys-*` aus `index.css`, keine festen Farbwerte; Bausteine und Bedienmuster nach `DESIGN.md`.
 - Datenbank: Prisma 7 mit SQLite. Eine Schemaänderung besteht immer aus zwei Teilen: `prisma/schema.prisma` **und** eine neue Migration unter `prisma/migrations/`. Die Tests bauen aus dem Schema, der Server aus den Migrationen.
 
 ## Regeln, an denen Tests hängen
