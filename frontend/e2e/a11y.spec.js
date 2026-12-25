@@ -45,7 +45,21 @@ test('Passwort vergessen ist frei von axe-Verstößen', async ({ page }) => {
 test('Aufgaben (Home) ist frei von axe-Verstößen', async ({ page }) => {
   await login(page)
   await expect(page.locator('[data-testid="nav-home"]')).toHaveAttribute('aria-current', 'page')
+  // Der Seed legt so viele Verlaufseinträge an, dass der Kasten in sich
+  // scrollt. Erst dann prüft axe, ob er per Tastatur erreichbar ist.
+  const verlauf = page.getByRole('region', { name: 'Einträge im Verlauf' })
+  await expect(verlauf).toBeVisible()
+  expect(await verlauf.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
   expect(await auditViolations(page)).toEqual([])
+})
+
+test('Der Verlauf lässt sich mit der Tastatur erreichen und scrollen', async ({ page }) => {
+  await login(page)
+  const verlauf = page.getByRole('region', { name: 'Einträge im Verlauf' })
+  await verlauf.focus()
+  await expect(verlauf).toBeFocused()
+  await page.keyboard.press('End')
+  await expect.poll(() => verlauf.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
 })
 
 test('Ruhmeshalle ist frei von axe-Verstößen', async ({ page }) => {
@@ -128,4 +142,98 @@ test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
   await manageDialog.getByRole('button', { name: 'Löschen' }).click()
   await page.getByTestId('confirm-dialog-confirm').click()
   await expect(page.getByText('A11y-Testort')).toHaveCount(0)
+})
+
+test('Vorrat mit Artikeln: Einkaufsliste und Dialog ohne Verstoß, Fokus kehrt zum Auslöser zurück', async ({ page }) => {
+  await login(page)
+  await page.locator('[data-testid="nav-storage"]').click()
+  await expect(page.getByRole('heading', { name: 'Vorrat' })).toBeVisible()
+
+  // Eigener Ort mit einem knappen Artikel: Erst damit gibt es die
+  // Einkaufsliste und eine Artikelzeile, die ein fast leerer Vorrat nicht hat.
+  await page.getByRole('button', { name: /^(\+ Lagerort anlegen|Orte verwalten)$/ }).click()
+  const manageDialog = page.getByRole('dialog', { name: 'Orte verwalten' })
+  await page.getByRole('button', { name: '+ Lagerort', exact: true }).click()
+  await page.getByPlaceholder('Name des Lagerorts').fill('A11y-Vorratsort')
+  await page.getByRole('button', { name: 'Anlegen', exact: true }).click()
+  await expect(manageDialog.getByText('A11y-Vorratsort')).toBeVisible()
+  await page.getByRole('button', { name: 'Schließen' }).click()
+  await page.getByRole('button', { name: '+ Kategorie' }).click()
+  await page.getByPlaceholder('Name der Kategorie').fill('A11y-Kategorie')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+  await page.getByRole('button', { name: '+ Artikel' }).click()
+  await page.getByLabel('Name').fill('A11y-Artikel')
+  await page.getByLabel('Menge', { exact: true }).fill('0')
+  await page.getByLabel('Mindestmenge').fill('2')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+
+  // Einkaufsliste: Der vorgelesene Name enthält den sichtbaren Text (Artikel
+  // und Lagerort), sonst findet Sprachsteuerung die Zeile nicht.
+  const shoppingRow = page.locator('[data-testid="shopping-list-row"][data-item-name="A11y-Artikel"]')
+  await expect(shoppingRow).toBeVisible()
+  await expect(shoppingRow).toHaveAccessibleName('A11y-Artikel A11y-Vorratsort als eingekauft markieren')
+  expect(await auditViolations(page)).toEqual([])
+
+  // Dialog per Tastatur öffnen, prüfen, mit Escape schließen: Der Fokus liegt
+  // danach wieder auf dem Knopf, der den Dialog geöffnet hat.
+  const itemRow = page.locator('[data-testid="storage-item-row"][data-item-name="A11y-Artikel"]')
+  const nameButton = itemRow.getByRole('button', { name: 'A11y-Artikel', exact: true })
+  await nameButton.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Artikel bearbeiten' })).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(nameButton).toBeFocused()
+
+  // Dasselbe für die Rückfrage beim Löschen: Abbrechen gibt den Fokus zurück.
+  const deleteButton = itemRow.getByRole('button', { name: 'A11y-Artikel löschen' })
+  await deleteButton.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('confirm-dialog-confirm')).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveCount(0)
+  await expect(deleteButton).toBeFocused()
+
+  // Aufräumen, damit die Storage-Tests danach ihren gewohnten Zustand finden.
+  await page.getByRole('button', { name: 'Orte verwalten' }).click()
+  await manageDialog.getByRole('button', { name: 'Löschen' }).click()
+  await page.getByTestId('confirm-dialog-confirm').click()
+  await expect(page.getByText('A11y-Vorratsort')).toHaveCount(0)
+})
+
+// Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben
+// und damit andere Kontraste.
+test.describe('dunkles Design', () => {
+  test.use({ colorScheme: 'dark' })
+
+  for (const [name, testId, url] of [
+    ['Aufgaben', 'nav-home', '/'],
+    ['Vorrat', 'nav-storage', '/storage'],
+    ['Ruhmeshalle', 'nav-hall-of-fame', '/hall-of-fame'],
+    ['Verwaltung', 'nav-admin', '/admin'],
+    ['Einstellungen', 'nav-settings', '/settings'],
+  ]) {
+    test(`${name} ist im dunklen Design frei von axe-Verstößen`, async ({ page }) => {
+      await login(page)
+      await page.locator(`[data-testid="${testId}"]`).click()
+      await expect(page).toHaveURL(url)
+      await expect(page.locator(`[data-testid="${testId}"]`)).toHaveAttribute('aria-current', 'page')
+      // Sicherstellen, dass wirklich das dunkle Design geprüft wird.
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+  }
+
+  // Die Links im Fließtext ("Noch kein Account? Registrieren") waren im
+  // dunklen Design nur an der Farbe zu erkennen; deshalb sind sie unterstrichen.
+  for (const [name, url] of [['Anmeldung', '/login'], ['Registrierung', '/register'], ['Passwort vergessen', '/forgot-password']]) {
+    test(`${name} ist im dunklen Design frei von axe-Verstößen`, async ({ page }) => {
+      await page.goto(url)
+      await expect(page.getByLabel('E-Mail')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+  }
 })

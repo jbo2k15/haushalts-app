@@ -114,7 +114,7 @@ test('Vorrat: Einkaufsliste + Home-Hinweis bei knappem Bestand', async ({ page }
   await expect(page).toHaveURL('/storage')
 
   // Abhaken hebt die Menge auf die Mindestmenge an, statt zu löschen
-  await page.getByRole('button', { name: 'E2E Mehl als eingekauft markieren' }).click()
+  await page.getByRole('button', { name: /^E2E Mehl .+ als eingekauft markieren$/ }).click()
   await expect(shoppingRow).toHaveCount(0)
   const itemRow = page.locator('[data-testid="storage-item-row"][data-item-name="E2E Mehl"]')
   await expect(itemRow.getByTestId('item-quantity')).toHaveText('3') // Mindestmenge(2) + 1

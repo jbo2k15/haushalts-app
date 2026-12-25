@@ -93,7 +93,10 @@ test('each slide scrolls independently and Hall of Fame is not stretched to the 
   // Home's scroll position, and its content (heading) is immediately
   // visible without needing to scroll first.
   await expect(hofScroll.evaluate(el => el.scrollTop)).resolves.toBe(0)
-  await expect(page.getByText('Ruhmeshalle').first()).toBeInViewport()
+  // Gezielt die Überschrift der Ruhmeshalle: getByText('Ruhmeshalle').first()
+  // traf den Knopf "🏆 Ruhmeshalle" in der Statistik-Karte der Startseite, der
+  // nur zufällig am Rand sichtbar war, solange der Verlauf darunter kurz blieb.
+  await expect(page.getByRole('heading', { name: 'Ruhmeshalle' })).toBeInViewport()
 
   // Swiping back to Home restores exactly where it was left off.
   await dragCarousel(page, { fromX: 100, toX: 300 })

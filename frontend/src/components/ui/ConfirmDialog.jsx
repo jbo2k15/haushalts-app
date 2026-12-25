@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js'
+import { useRestoreFocus } from '../../hooks/useRestoreFocus.js'
 import Button from './Button.jsx'
 
 // Eigener Bestätigungs-/Hinweis-Dialog (Redesign Phase 2) als Ersatz für die
@@ -12,6 +13,7 @@ export default function ConfirmDialog({ mode = 'confirm', title, message, confir
   const cancelRef = useRef(null)
 
   useBodyScrollLock(true)
+  useRestoreFocus(true)
 
   useEffect(() => {
     function onKey(event) {

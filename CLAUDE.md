@@ -34,7 +34,7 @@ npm run build
 
 - **Rechte-Matrix:** Jede neue Route braucht einen Eintrag in `backend/tests/routes/authz-matrix.test.js`, sonst schlägt der Test fehl. Wer dort eine Stufe ändert, ändert die Sicherheitsgrenze der App. Das entscheidet der Betreiber.
 - **Eingaben:** Jede Route prüft Typ und Inhalt selbst und antwortet mit 400 oder 401. Ein 500 bei fehlender oder falsch typisierter Eingabe ist ein Fehler (`tests/routes/malformed-input.test.js`).
-- **Barrierefreiheit:** `frontend/e2e/a11y.spec.js` prüft mit axe-core gegen WCAG 2.1 AA. Bedienelemente brauchen einen Namen, Dialoge Rolle und Escape.
+- **Barrierefreiheit:** `frontend/e2e/a11y.spec.js` prüft mit axe-core gegen WCAG 2.1 AA, hell und dunkel. Bedienelemente brauchen einen Namen, der den sichtbaren Text enthält (kein `aria-label`, das sichtbaren Text ersetzt). Dialoge brauchen Rolle und Escape und nutzen `useDialogBehavior` bzw. `useRestoreFocus`, damit der Fokus danach zum Auslöser zurückkehrt. Was in sich scrollt, ist per Tastatur erreichbar. Neue Seiten und Dialoge bekommen einen Eintrag in der Datei.
 - Rate-Limits sind bei `NODE_ENV=test` aus. Ihr Verhalten prüft `tests/routes/rate-limit.test.js`.
 - **Abdeckung:** Die CI bricht ab, wenn die Backend-Abdeckung unter die Untergrenzen in `backend/vitest.config.js` fällt. Neue Logik bringt ihre Tests mit; die Grenzen werden nicht gesenkt, um einen Lauf grün zu bekommen.
 - **Geheimnisse:** Die CI prüft die ganze Historie mit gitleaks. Ausnahmen stehen in `.gitleaks.toml` und brauchen dort eine Begründung.

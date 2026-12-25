@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js'
+import { useRestoreFocus } from '../hooks/useRestoreFocus.js'
 import Button from './ui/Button.jsx'
 
 export const HIDE_EXIT_CONFIRM_KEY = 'hideExitConfirm'
@@ -9,6 +10,7 @@ export default function ExitConfirmModal({ onCancel, onConfirm }) {
   const cancelRef = useRef(null)
 
   useBodyScrollLock(true)
+  useRestoreFocus(true)
 
   useEffect(() => {
     function handleKeyDown(event) {

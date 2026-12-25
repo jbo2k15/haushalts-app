@@ -3,6 +3,7 @@ import { MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from 
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { api } from '../api/client.js'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js'
+import { useRestoreFocus } from '../hooks/useRestoreFocus.js'
 import { useDialog } from '../context/DialogContext.jsx'
 import TaskFormFields from '../components/admin/TaskFormFields.jsx'
 import TasksTab from '../components/admin/TasksTab.jsx'
@@ -33,6 +34,8 @@ export default function Admin() {
   }
 
   useBodyScrollLock(!!editId)
+
+  useRestoreFocus(!!editId)
 
   useEffect(() => {
     if (!editId) return

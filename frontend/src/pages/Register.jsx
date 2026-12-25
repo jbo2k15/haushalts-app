@@ -98,7 +98,7 @@ export default function Register() {
             {loading ? 'Registrieren…' : 'Registrieren'}
           </Button>
           <div className="text-center text-sm text-ink-muted">
-            Bereits registriert? <Link to="/login" className="text-primary">Anmelden</Link>
+            Bereits registriert? <Link to="/login" className="text-primary underline">Anmelden</Link>
           </div>
         </form>
       </main>

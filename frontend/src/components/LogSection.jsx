@@ -41,7 +41,14 @@ export default function LogSection({ refreshKey }) {
         </button>
       </h2>
       {open && (
-        <div className="divide-y divide-outline max-h-96 overflow-y-auto">
+        // Der Kasten scrollt in sich. Ohne tabIndex käme man mit der Tastatur
+        // nicht hinein und könnte ältere Einträge nicht erreichen (WCAG 2.1.1).
+        <div
+          className="divide-y divide-outline max-h-96 overflow-y-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Einträge im Verlauf"
+        >
           {logs.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">Noch keine Einträge</p>}
           {logs.map(log => {
             const badge = statusBadge(log)
