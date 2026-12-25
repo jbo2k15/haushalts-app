@@ -44,4 +44,10 @@ export default [
       'no-empty': ['error', { allowEmptyCatch: true }],
     },
   },
+  {
+    // Funktionen, die ein Playwright-Test an page.evaluate() übergibt, laufen
+    // im Browser und dürfen dessen Namen benutzen (document, getComputedStyle).
+    files: ['e2e/**'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
 ]

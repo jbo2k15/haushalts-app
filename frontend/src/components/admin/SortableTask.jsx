@@ -3,9 +3,10 @@ import { CSS } from '@dnd-kit/utilities'
 import { WEEKDAY_LABELS, PRIORITY_LABELS, TYPE_LABELS } from './constants.js'
 import { ChevronRight } from 'lucide-react'
 import Badge from '../ui/Badge.jsx'
+import DragHandle from '../ui/DragHandle.jsx'
 import DifficultyBadge from '../fairness/DifficultyBadge.jsx' // Fairness-Statistik
 
-export default function SortableTask({ task, onEdit }) {
+export default function SortableTask({ task, onEdit, sorting = false }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: task.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
 
@@ -16,13 +17,21 @@ export default function SortableTask({ task, onEdit }) {
   const isPausedNow = hasPauseRange && task.pauseFrom <= today && today <= task.pauseTo
   const isPausePlanned = hasPauseRange && task.pauseFrom > today
 
-  // Ein Tipp auf die Zeile öffnet das Bearbeiten; dort liegt auch das Löschen
-  // (DESIGN.md, Bedienmuster 4). Der Griff bleibt ein eigenes Element daneben,
-  // damit Ziehen und Tippen sich nicht in die Quere kommen.
+  // Im Alltag: Ein Tipp auf die Zeile öffnet das Bearbeiten; dort liegt auch
+  // das Löschen (DESIGN.md, Bedienmuster 4). Griffe gibt es nur, solange das
+  // Sortieren eingeschaltet ist (Bedienmuster 8) - dann ist die Zeile sonst leer.
+  if (sorting) {
+    return (
+      <div ref={setNodeRef} style={style} className="flex items-center gap-3 min-h-16 px-3 py-2 border-b border-outline last:border-b-0 bg-surface-container" data-testid="sortable-task" data-task-title={task.title}>
+        <DragHandle label={`${task.title} verschieben`} handleProps={{ ...attributes, ...listeners }} />
+        <span className="flex-1 min-w-0 text-sm font-medium text-ink break-words">{task.title}</span>
+      </div>
+    )
+  }
+
   return (
-    <div ref={setNodeRef} style={style} className="flex items-stretch border-b border-outline last:border-b-0 bg-surface-container" data-testid="sortable-task" data-task-title={task.title}>
-      <div {...attributes} {...listeners} style={{ touchAction: 'none' }} className="flex items-center pl-4 pr-2 text-ink-faint cursor-grab active:cursor-grabbing text-lg" data-testid="drag-handle" aria-label={`${task.title} verschieben`}>⠿</div>
-      <button type="button" onClick={() => onEdit(task)} className="flex-1 min-w-0 min-h-16 flex items-center gap-3 pl-1 pr-4 py-2.5 text-left touch-manipulation hover:bg-surface-container-high" data-testid="task-edit">
+    <div ref={setNodeRef} style={style} className="border-b border-outline last:border-b-0 bg-surface-container" data-testid="sortable-task" data-task-title={task.title}>
+      <button type="button" onClick={() => onEdit(task)} className="w-full min-h-16 flex items-center gap-3 px-4 py-2.5 text-left touch-manipulation hover:bg-surface-container-high" data-testid="task-edit">
         <span className="flex-1 min-w-0">
           <span className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-medium text-ink break-words">{task.title}</span>

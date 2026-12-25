@@ -25,6 +25,14 @@ test('drag-and-drop reorder persists across reload', async ({ page }) => {
   const before = await dailyTaskTitles(page)
   expect(before).toEqual(['E2E Test Task', 'E2E Sort Task A', 'E2E Sort Task B', 'E2E Multi Task', 'E2E Weekly Multi Task'])
 
+  // Im Alltag haben die Zeilen keine Griffe; sie erscheinen erst nach
+  // "Sortieren" (DESIGN.md, Bedienmuster 8).
+  await expect(page.locator('[data-testid="drag-handle"]')).toHaveCount(0)
+  await page.locator('[data-testid="sort-start"]').first().click()
+  await expect(page.locator('[data-testid="sort-banner"]')).toBeVisible()
+  await expect(page.locator('[data-testid="drag-handle"]')).toHaveCount(5)
+  await expect(page.locator('[data-testid="task-edit"]')).toHaveCount(0)
+
   // Drag "E2E Sort Task B" above "E2E Test Task" using raw mouse events —
   // @dnd-kit's MouseSensor listens to native mouse events, not HTML5 dragstart,
   // so Playwright's dragTo() (which fires HTML5 drag events) won't trigger it.
@@ -46,6 +54,16 @@ test('drag-and-drop reorder persists across reload', async ({ page }) => {
 
   const afterDrag = await dailyTaskTitles(page)
   expect(afterDrag[0]).toBe('E2E Sort Task B')
+
+  // "Fertig" schaltet zurück: keine Griffe mehr, Zeilen wieder zum Antippen.
+  // dnd-kit schluckt den ersten Klick in den 50 ms nach dem Loslassen (damit
+  // das Ablegen nicht als Klick zählt); so schnell tippt kein Mensch, der
+  // Test aber schon - in der CI ging der Klick deshalb ins Leere.
+  await page.waitForTimeout(200)
+  await page.locator('[data-testid="sort-done"]').click()
+  await expect(page.locator('[data-testid="drag-handle"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid="task-edit"]')).toHaveCount(5)
+  expect(await dailyTaskTitles(page)).toEqual(afterDrag)
 
   // Reload and confirm the new order was actually persisted server-side,
   // not just held in local optimistic state.
@@ -76,6 +94,7 @@ test('drag-and-drop reorder still works at 130% zoom', async ({ page }) => {
   // exact order left behind by the 100%-zoom test above, since both tests
   // share one DB across the run.
   const [firstTitle, secondTitle] = await dailyTaskTitles(page)
+  await page.locator('[data-testid="sort-start"]').first().click()
 
   const handleFirst = page.locator(`[data-testid="sortable-task"][data-task-title="${firstTitle}"] [data-testid="drag-handle"]`)
   const secondRow = page.locator(`[data-testid="sortable-task"][data-task-title="${secondTitle}"]`)

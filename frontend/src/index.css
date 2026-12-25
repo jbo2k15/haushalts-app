@@ -139,6 +139,12 @@
 
 /* Radius- und Elevation-Skala (statisch, kein Dark-Umschalten nötig). */
 @theme {
+  /* Nebentext 13 statt 12 px (DESIGN.md, Schrift): Mehr als die Hälfte des
+     Textes ist Nebentext, und 12 px waren auf dem Handy zu klein. In rem,
+     damit der Zoom aus den Einstellungen mitskaliert. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(1.125 / 0.8125);
+
   --radius-control: 12px;
   --radius-card: 16px;
   --radius-modal: 24px;
