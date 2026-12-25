@@ -2,7 +2,6 @@ import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
-import cookieParser from 'cookie-parser'
 import authRoutes from './routes/auth.js'
 import taskRoutes from './routes/tasks.js'
 import userRoutes from './routes/users.js'
@@ -40,7 +39,9 @@ export function createApp() {
     },
   }))
   app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }))
-  app.use(cookieParser())
+  // Cookies liest die App bewusst nicht für alle Routen ein: Angemeldet ist,
+  // wer das Token im Authorization-Kopf mitschickt. Das einzige Cookie (für die
+  // Sitzungserneuerung) werten nur zwei Routen in routes/auth.js aus.
   app.use(express.json({ limit: '100kb' }))
   // Express 5 lässt req.body auf undefined, wenn eine Anfrage keinen (JSON-)
   // Inhalt mitbringt. Routen, die `const { x } = req.body` schreiben, würden

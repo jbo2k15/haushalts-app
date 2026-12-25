@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import cookieParser from 'cookie-parser'
 import { randomUUID, createHash } from 'crypto'
 import prisma from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -23,6 +24,13 @@ const COOKIE_OPTS = {
   maxAge: SEVEN_DAYS_MS,
   path: '/api/auth',
 }
+
+// Das Sitzungs-Cookie lesen nur /refresh und /logout. Alle anderen Routen der
+// App bekommen gar keine Cookies zu sehen und können sich deshalb auch nicht
+// versehentlich darauf verlassen: Eine fremde Seite kann einem Browser zwar
+// Cookies mitgeben lassen, aber keinen Authorization-Kopf setzen. Gegen das
+// Mitschicken von fremden Seiten ist das Cookie zusätzlich SameSite=Strict.
+const readCookies = cookieParser()
 
 function hashToken(token) {
   return createHash('sha256').update(token).digest('hex')
@@ -178,7 +186,7 @@ router.post('/login', async (req, res) => {
   })
 })
 
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', readCookies, async (req, res) => {
   const token = req.cookies?.[COOKIE_NAME]
   if (!token) return res.status(401).json({ error: 'Kein Refresh-Token' })
 
@@ -203,7 +211,7 @@ router.post('/refresh', async (req, res) => {
   })
 })
 
-router.post('/logout', async (req, res) => {
+router.post('/logout', readCookies, async (req, res) => {
   const token = req.cookies?.[COOKIE_NAME]
   if (token) {
     await prisma.refreshToken.deleteMany({ where: { token: hashToken(token) } })

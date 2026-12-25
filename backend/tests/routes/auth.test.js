@@ -440,6 +440,30 @@ describe('POST /api/auth/refresh', () => {
   })
 })
 
+// Grundlage dafür, dass die App ohne CSRF-Token auskommt: Das Cookie dient
+// nur der Sitzungserneuerung. Ein Browser, der es von einer fremden Seite aus
+// mitschickte, wäre damit an keiner anderen Route angemeldet.
+describe('Sitzungs-Cookie allein meldet nicht an', () => {
+  it.each([
+    ['get', '/api/auth/me'],
+    ['post', '/api/auth/change-password'],
+    ['put', '/api/users/me'],
+    ['put', '/api/weather/threshold'],
+    ['delete', '/api/tasks/admin/irgendeine-id'],
+  ])('%s %s antwortet mit gültigem Cookie, aber ohne Token mit 401', async (method, path) => {
+    const agent = request.agent(app)
+    await createUser({ email: 'nurcookie@test.com', role: 'admin' })
+    const login = await agent.post('/api/auth/login').send({ email: 'nurcookie@test.com', password: 'Test1234!x' })
+    expect(login.status).toBe(200)
+
+    const res = await agent[method](path).send({ thresholdMM: 9, name: 'Neu', currentPassword: 'Test1234!x', newPassword: 'Anders1234!x' })
+
+    expect(res.status).toBe(401)
+    // Das Cookie ist danach weiter gültig: Es wurde nichts verändert.
+    expect((await agent.post('/api/auth/refresh')).status).toBe(200)
+  })
+})
+
 describe('POST /api/auth/logout', () => {
   it('löscht den Refresh-Token aus der Datenbank', async () => {
     const agent = request.agent(app)
