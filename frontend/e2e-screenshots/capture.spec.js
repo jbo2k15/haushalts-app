@@ -3,7 +3,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { login } from '../e2e/helpers.js'
 
-// Nimmt die sechs PWA-Install-Screenshots (manifest.screenshots) im neuen
+// Nimmt die acht PWA-Install-Screenshots (manifest.screenshots) im neuen
 // Design auf und legt sie in public/screenshots ab. Kein Test im engeren Sinn,
 // sondern ein reproduzierbarer Aufnahme-Lauf — daher eigenes testDir +
 // eigene Config (playwright.screenshots.config.js), außerhalb des CI-E2E-Laufs.
@@ -39,10 +39,17 @@ test('Screenshots aufnehmen', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Vorrat' })).toBeVisible()
   await expect(page.getByText('Fischstäbchen').first()).toBeVisible()
   await page.screenshot({ path: path.join(outDir, 'storage.png') })
+
+  // 4) Vorrat im Sortier-Zustand (große Griffe, "Fertig" schaltet zurück)
+  await page.locator('[data-testid="arrange-start"]').click()
+  await expect(page.locator('[data-testid="sort-banner"]')).toBeVisible()
+  await page.screenshot({ path: path.join(outDir, 'storage-sort.png') })
+  await page.locator('[data-testid="sort-done"]').click()
+  await expect(page.locator('[data-testid="sort-banner"]')).toHaveCount(0)
   await page.locator('[data-testid="nav-home"]').click()
   await expect(page.locator('[data-testid="nav-home"]')).toHaveAttribute('aria-current', 'page')
 
-  // 4) Ruhmeshalle
+  // 5) Ruhmeshalle
   await page.locator('[data-testid="nav-hall-of-fame"]').click()
   await expect(page.getByRole('heading', { name: 'Ruhmeshalle' })).toBeVisible()
   await expect(page.getByText('Anna').first()).toBeVisible()
@@ -55,15 +62,36 @@ test('Screenshots aufnehmen', async ({ page }) => {
   await page.waitForTimeout(400) // Carousel-Position settlen lassen
   await page.screenshot({ path: path.join(outDir, 'halloffame.png') })
 
-  // 5) Verwaltung (Anna ist Admin)
+  // 6) Verwaltung (Anna ist Admin)
   await page.locator('[data-testid="nav-admin"]').click()
   await expect(page).toHaveURL('/admin')
   await expect(page.getByRole('button', { name: '+ Neue Aufgabe' })).toBeVisible()
+  // Der einmalige Hinweis zur Aufwand-Einstufung verdeckt sonst die halbe Liste.
+  await page.getByRole('button', { name: 'Verstanden' }).click()
+  await expect(page.getByRole('button', { name: 'Verstanden' })).toHaveCount(0)
   await page.screenshot({ path: path.join(outDir, 'admin.png') })
 
-  // 6) Einstellungen
-  await page.locator('[data-testid="nav-settings"]').click()
+  // 7) Aufgabe bearbeiten: ein Tipp auf die Zeile öffnet den Dialog. Der
+  // Fokus liegt danach im Titelfeld; für die Aufnahme ohne Schreibmarke.
+  // "Mehr Optionen" zugeklappt: Das Bild soll zeigen, wie wenig eine Aufgabe
+  // braucht (und die Datumsfelder darunter zeigen ohne deutsche
+  // Browser-Sprache "mm/dd/yyyy").
+  await page.locator('[data-testid="sortable-task"][data-task-title="Bad putzen"] [data-testid="task-edit"]').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByLabel('Titel')).toHaveValue('Bad putzen')
+  const moreOptions = page.locator('[data-testid="task-more-options-toggle"]')
+  if (await moreOptions.getAttribute('aria-expanded') === 'true') await moreOptions.click()
+  await expect(moreOptions).toHaveAttribute('aria-expanded', 'false')
+  await page.getByLabel('Titel').blur()
+  await page.screenshot({ path: path.join(outDir, 'task-edit.png') })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // 8) Einstellungen
+  // Direkt laden: nach dem Dialog steht die Seite sonst nicht am Anfang.
+  await page.goto('/settings')
   await expect(page).toHaveURL('/settings')
   await expect(page.getByRole('heading', { name: 'Einstellungen' })).toBeVisible()
+  await expect(page.getByLabel('Anzeigename')).toHaveValue('Anna')
   await page.screenshot({ path: path.join(outDir, 'settings.png') })
 })

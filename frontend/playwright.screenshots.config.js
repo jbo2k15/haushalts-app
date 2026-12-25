@@ -48,7 +48,11 @@ export default defineConfig({
     locale: 'de-DE',
     timezoneId: 'Europe/Berlin',
     // Die Platzhalter leerer Datumsfelder folgen der Browser-Sprache, nicht `locale`.
-    launchOptions: { args: ['--lang=de-DE'] },
+    // PLAYWRIGHT_CHROME_PATH wie in playwright.config.js: vorhandenen Chrome
+    // nutzen, wo Playwright seinen eigenen nicht herunterladen kann.
+    launchOptions: process.env.PLAYWRIGHT_CHROME_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH, args: ['--lang=de-DE', '--no-sandbox'] }
+      : { args: ['--lang=de-DE'] },
     // Embla liest prefers-reduced-motion und macht das scrollTo dann instant —
     // sonst würde der Ruhmeshalle-Screenshot mitten in der Wisch-Animation
     // aufgenommen (halb Home, halb Ruhmeshalle).

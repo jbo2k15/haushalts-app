@@ -46,14 +46,16 @@ export default defineConfig({
           { src: '/screenshots/login.png',     type: 'image/png', form_factor: 'narrow', label: 'Anmeldung' },
           { src: '/screenshots/home.png',      type: 'image/png', form_factor: 'narrow', label: 'Aufgaben-Übersicht' },
           { src: '/screenshots/storage.png',   type: 'image/png', form_factor: 'narrow', label: 'Vorrat' },
+          { src: '/screenshots/storage-sort.png', type: 'image/png', form_factor: 'narrow', label: 'Vorrat sortieren' },
           { src: '/screenshots/admin.png',     type: 'image/png', form_factor: 'narrow', label: 'Verwaltung' },
+          { src: '/screenshots/task-edit.png', type: 'image/png', form_factor: 'narrow', label: 'Aufgabe bearbeiten' },
           { src: '/screenshots/halloffame.png',type: 'image/png', form_factor: 'narrow', label: 'Ruhmeshalle' },
           { src: '/screenshots/settings.png',  type: 'image/png', form_factor: 'narrow', label: 'Einstellungen' },
         ],
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        // Install-Screenshots aus dem Precache halten (~850 KB, nur für die
+        // Install-Screenshots aus dem Precache halten (rund 1 MB, nur für die
         // Installations-UI relevant). Werden weiter aus dist/ ausgeliefert.
         globIgnores: ['**/screenshots/**'],
       },
