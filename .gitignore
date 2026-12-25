@@ -8,6 +8,7 @@ dist
 .DS_Store
 test-results
 playwright-report
+coverage
 frontend/e2e/.auth
 backend/e2e-emails.jsonl
 .last-deploy
