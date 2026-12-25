@@ -276,6 +276,34 @@ async function settlePendingYesterday(allEvents, options, today) {
   }
 }
 
+// Was der Kalender zuletzt über die Dienste von heute gesagt hat. Tagsüber
+// stand das bisher nirgends: Kam ein Haken aus der Quelle nicht an, ließ sich
+// erst am Vortagsabgleich um Mitternacht ablesen, ob der Kalender ihn nicht
+// geliefert hatte oder ob es an uns lag. Geloggt wird nur bei einer Änderung
+// (und einmal nach dem Start), sonst stünden 63 gleiche Zeilen am Tag im Log.
+// Nur im Arbeitsspeicher, nur Zahlen - keine Titel, Namen oder UIDs.
+let lastTodayReport = null
+
+export function resetDutyTodayReport() {
+  lastTodayReport = null
+}
+
+function reportToday(duties, today) {
+  const seen = { done: 0, open: 0, unknown: 0 }
+  for (const duty of duties) {
+    if (duty.dueDate !== today) continue
+    seen[duty.done === true ? 'done' : duty.done === false ? 'open' : 'unknown']++
+  }
+  const summary = `${today}|${seen.done}|${seen.open}|${seen.unknown}`
+  if (summary === lastTodayReport) return
+  // Ein Tag ohne Dienst braucht keine Zeile - außer der Kalender hat heute
+  // schon Dienste gemeldet und führt sie jetzt nicht mehr.
+  const hadDutiesToday = lastTodayReport?.startsWith(`${today}|`) ?? false
+  lastTodayReport = summary
+  if (seen.done + seen.open + seen.unknown === 0 && !hadDutiesToday) return
+  console.log(`Dienstplan: Kalender für heute: ${seen.done} erledigt, ${seen.open} offen, ${seen.unknown} ohne Angabe`)
+}
+
 // reconcileYesterday: nur die Abrufe um 0 und 6 Uhr setzen das (scheduler.js).
 export async function syncDutyCalendar({ reconcileYesterday: withYesterday = false } = {}) {
   const url = process.env.DUTY_ICAL_URL
@@ -343,6 +371,7 @@ async function syncDutyFeed(url, options, withYesterday) {
     if (!duty || duty.dueDate < today || duty.dueDate > horizon) continue
     wanted.set(dutyKey(duty.title, duty.dueDate, duty.minutes), duty)
   }
+  reportToday(wanted.values(), today)
   if (recurring > 0) {
     console.warn(`Dienstplan: ${recurring} Serientermin(e) im Abo - nur der erste Termin einer Serie wird berücksichtigt. Das Abo sollte Einzeltermine liefern.`)
   }

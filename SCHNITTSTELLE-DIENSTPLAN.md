@@ -45,6 +45,7 @@ Nicht ausgewertet werden `SEQUENCE`, `LAST-MODIFIED`, `STATUS` und Serienregeln.
 - **Haken übernehmen (heute):** Liefert der Kalender für einen Dienst von heute `TRUE` und ist er hier offen, wird er hier erledigt, ohne Person und ohne Punkte, mit einem Verlaufseintrag unter „Dienstplan“. Liefert er `FALSE` für einen so übernommenen Haken, wird der Haken hier wieder entfernt. Beides löst keine Meldung an die Schreibschnittstelle aus.
 - **Schonfrist:** In den zehn Minuten nach einer bestätigten eigenen Meldung wird ein abweichender Kalenderstand für diesen Dienst nicht übernommen, weil der Kalender den neuen Stand noch nicht zeigen muss. Eine feste Höchstdauer, bis ein Haken im Kalender sichtbar ist, sagt die Quelle nicht zu; nach einer Änderung aktualisiert sie den Kalender ereignisbezogen, bei Fehlern kann es länger dauern.
 - **Vortagsabgleich:** Die Abrufe um 0 und 6 Uhr tragen für bekannte Dienste von gestern einen `TRUE`-Stand nach, zugeordnet über die `UID`. Eine Rücknahme (`FALSE`) für gestern bleibt ohne Wirkung. Dafür muss der Kalender die Termine des Vortags samt `X-HUHN-ERLEDIGT` noch enthalten.
+- **Nachvollziehbarkeit:** Die Haushalts-App hält im Log fest, was der Kalender über die Dienste von heute sagt („Kalender für heute: 1 erledigt, 1 offen, 0 ohne Angabe“), einmal nach dem Start und danach bei jeder Änderung. Beim Vortagsabgleich steht dasselbe für gestern. So lässt sich ablesen, seit wann der Kalender einen Haken meldet. Nur Zahlen, keine Titel, Namen oder UIDs.
 
 ## 2. Erledigte Dienste melden
 

@@ -15,7 +15,7 @@ vi.mock('../../src/services/push.js', () => ({
 
 const ical = (await import('node-ical')).default
 const feedMock = (await import('../../src/services/duty-feed.js')).fetchDutyFeed
-const { syncDutyCalendar, dutyFromEvent } = await import('../../src/services/duty-calendar.js')
+const { syncDutyCalendar, dutyFromEvent, resetDutyTodayReport } = await import('../../src/services/duty-calendar.js')
 const { syncWasteCalendar } = await import('../../src/services/waste-calendar.js')
 const { expireOnce } = await import('../../src/services/scheduler.js')
 const { getTaskOverview, completeTask } = await import('../../src/domain/tasks.js')
@@ -35,6 +35,7 @@ function mockToday(day) {
 const dutyTasks = () => prisma.task.findMany({ where: { autoSource: 'duty' }, orderBy: [{ dueDate: 'asc' }, { sortOrder: 'asc' }] })
 
 beforeEach(() => {
+  resetDutyTodayReport()
   process.env.DUTY_ICAL_URL = SECRET_URL
   process.env.DUTY_ICAL_LABEL = 'Hühner'
   delete process.env.DUTY_ICAL_FILTER
@@ -212,6 +213,96 @@ describe('syncDutyCalendar', () => {
     })
     await syncDutyCalendar()
     expect((await dutyTasks()).map(t => t.dueDate)).toEqual(['2026-12-01'])
+  })
+})
+
+// Kommt ein Haken aus der Quelle nicht an, muss sich am Log ablesen lassen,
+// was der Kalender tagsüber über die Dienste von heute gesagt hat - und seit
+// wann.
+describe('Dienstplan-Kalender: Stand für heute im Log', () => {
+  const DAY = '2026-12-01'
+  const withDone = (event, done) => ({ ...event, 'X-HUHN-ERLEDIGT': done ? 'TRUE' : 'FALSE' })
+  const todayLines = () => vi.mocked(console.log).mock.calls.map(c => String(c[0])).filter(l => l.includes('Kalender für heute'))
+
+  beforeEach(() => {
+    mockToday(DAY)
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  it('hält beim ersten Abruf fest, wie viele Dienste von heute erledigt, offen oder ohne Angabe sind', async () => {
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), true), b: withDone(evening(DAY), false), c: withDone(morning('2026-12-02'), true) })
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual(['Dienstplan: Kalender für heute: 1 erledigt, 1 offen, 0 ohne Angabe'])
+  })
+
+  it('zählt einen Termin ohne das Feld als "ohne Angabe", nicht als offen', async () => {
+    feedMock.mockResolvedValue({ a: morning(DAY), b: withDone(evening(DAY), false) })
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual(['Dienstplan: Kalender für heute: 0 erledigt, 1 offen, 1 ohne Angabe'])
+  })
+
+  it('wiederholt die Zeile nicht, solange der Kalender dasselbe sagt', async () => {
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), true), b: withDone(evening(DAY), false) })
+    await syncDutyCalendar()
+    await syncDutyCalendar()
+    await syncDutyCalendar()
+    expect(todayLines()).toHaveLength(1)
+  })
+
+  it('schreibt eine neue Zeile, sobald der Kalender einen Haken meldet oder zurücknimmt', async () => {
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), true), b: withDone(evening(DAY), false) })
+    await syncDutyCalendar()
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), true), b: withDone(evening(DAY), true) })
+    await syncDutyCalendar()
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), false), b: withDone(evening(DAY), true) })
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual([
+      'Dienstplan: Kalender für heute: 1 erledigt, 1 offen, 0 ohne Angabe',
+      'Dienstplan: Kalender für heute: 2 erledigt, 0 offen, 0 ohne Angabe',
+      'Dienstplan: Kalender für heute: 1 erledigt, 1 offen, 0 ohne Angabe',
+    ])
+  })
+
+  it('schreibt am nächsten Tag wieder eine Zeile, auch bei gleichen Zahlen', async () => {
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), false), b: withDone(morning('2026-12-02'), false) })
+    await syncDutyCalendar()
+    vi.setSystemTime(new Date('2026-12-02T06:30:00Z'))
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual([
+      'Dienstplan: Kalender für heute: 0 erledigt, 1 offen, 0 ohne Angabe',
+      'Dienstplan: Kalender für heute: 0 erledigt, 1 offen, 0 ohne Angabe',
+    ])
+  })
+
+  it('schreibt nichts an einem Tag ohne Dienst, aber eine Zeile, wenn ein gemeldeter Dienst von heute verschwindet', async () => {
+    feedMock.mockResolvedValue({ a: withDone(morning('2026-12-03'), false) })
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual([])
+
+    feedMock.mockResolvedValue({ a: withDone(morning(DAY), false), b: withDone(morning('2026-12-03'), false) })
+    await syncDutyCalendar()
+    feedMock.mockResolvedValue({ b: withDone(morning('2026-12-03'), false) })
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual([
+      'Dienstplan: Kalender für heute: 0 erledigt, 1 offen, 0 ohne Angabe',
+      'Dienstplan: Kalender für heute: 0 erledigt, 0 offen, 0 ohne Angabe',
+    ])
+  })
+
+  it('nennt weder Titel noch UID noch den Kalender-Link', async () => {
+    feedMock.mockResolvedValue({ a: { ...withDone(morning(DAY), true), uid: 'geheime-uid@example.com' } })
+    await syncDutyCalendar()
+    const line = todayLines().join(' ')
+    expect(line).not.toMatch(/Futter|geheime-uid|geheim123|example\.com/)
+  })
+
+  it('schreibt nichts, wenn der Abruf scheitert oder die Quelle um eine Pause bat', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    feedMock.mockResolvedValue(null)
+    await syncDutyCalendar()
+    feedMock.mockRejectedValue(new Error('HTTP 500'))
+    await syncDutyCalendar()
+    expect(todayLines()).toEqual([])
   })
 })
 
