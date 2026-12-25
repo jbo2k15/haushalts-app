@@ -63,3 +63,64 @@ describe('GET /api/weather/status', () => {
     expect(res.body.configured).toBe(false)
   })
 })
+
+describe('PUT /api/weather/threshold', () => {
+  it('lehnt unauthentifizierte Anfrage ab', async () => {
+    const res = await request(app).put('/api/weather/threshold').send({ thresholdMM: 8 })
+    expect(res.status).toBe(401)
+  })
+
+  it('lehnt Zugriff für Nicht-Admins ab und speichert nichts', async () => {
+    const user = await createUser()
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(user.id)).send({ thresholdMM: 8 })
+    expect(res.status).toBe(403)
+    expect(await prisma.appSettings.findUnique({ where: { id: 'singleton' } })).toBeNull()
+  })
+
+  it('speichert die Schwelle, und der Status zeigt sie danach an', async () => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM: 8 })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ thresholdMM: 8 })
+
+    const status = await request(app).get('/api/weather/status').set(authHeader(admin.id))
+    expect(status.body.thresholdMM).toBe(8)
+    expect(status.body.minThresholdMM).toBe(0.5)
+    expect(status.body.maxThresholdMM).toBe(50)
+  })
+
+  it('rundet auf eine Nachkommastelle', async () => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM: 2.449 })
+    expect(res.body).toEqual({ thresholdMM: 2.4 })
+  })
+
+  it('lässt die Selbst-Registrierung unberührt (gleiche Einstellungszeile)', async () => {
+    const admin = await createUser({ role: 'admin' })
+    await prisma.appSettings.create({ data: { id: 'singleton', registrationEnabled: true } })
+    await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM: 3 })
+    const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' } })
+    expect(settings.registrationEnabled).toBe(true)
+    expect(settings.weatherRainThresholdMM).toBe(3)
+  })
+
+  it.each([
+    ['0', 0],
+    ['unter der Untergrenze', 0.4],
+    ['negativ', -5],
+    ['über der Obergrenze', 50.1],
+  ])('lehnt %s mit 400 und deutscher Meldung ab', async (_label, thresholdMM) => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toBe('Die Regenmenge muss zwischen 0,5 und 50 mm liegen.')
+    expect(await prisma.appSettings.findUnique({ where: { id: 'singleton' } })).toBeNull()
+  })
+
+  it.each([0.5, 50])('nimmt den Grenzwert %d an', async (thresholdMM) => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ thresholdMM })
+  })
+})

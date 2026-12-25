@@ -94,3 +94,14 @@ export async function deleteTaskViaEdit(page, row) {
   await page.locator('[data-testid="confirm-dialog-confirm"]').click()
   await expect(row).toHaveCount(0)
 }
+
+// Das E2E-Backend hat keinen Standort (WEATHER_LAT/WEATHER_LON), damit es nie
+// Open-Meteo aufruft. Für die Regenschwelle wird deshalb nur das eine Feld
+// "configured" der echten Antwort überschrieben; Schwelle, Grenzen und das
+// Speichern laufen gegen das echte Backend.
+export async function showWeatherAsConfigured(page) {
+  await page.route('**/api/weather/status', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), configured: true } })
+  })
+}

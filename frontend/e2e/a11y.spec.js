@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { login, expandAdminSection } from './helpers.js'
+import { login, expandAdminSection, openAdminSection, showWeatherAsConfigured } from './helpers.js'
 
 // Automatisiertes Barrierefreiheits-Audit (Redesign Phase 4). Scannt die
 // zentralen Screens mit axe-core gegen die WCAG-2.0/2.1-A/AA-Regeln. Läuft im
@@ -210,6 +210,32 @@ test('Verwaltung: Reiter per Tastatur, Haushalt und Anbindungen ohne Verstoß', 
     await expect(page.locator(`#${id}-panel`)).toBeVisible()
     expect(await auditViolations(page)).toEqual([])
   }
+})
+
+// Das Feld für die Regenschwelle gibt es nur mit hinterlegtem Standort, den
+// das E2E-Backend nicht hat; deshalb ein eigener Eintrag, auch mit Fehlermeldung.
+async function auditWeatherThreshold(page) {
+  await showWeatherAsConfigured(page)
+  await login(page)
+  await openAdminSection(page, 'anbindungen', 'wetter')
+  const input = page.getByLabel('Aufgaben entfallen ab')
+  await expect(input).not.toHaveValue('')
+  await expect(input).toHaveAccessibleDescription(/mm Regen seit Mitternacht/)
+  expect(await auditViolations(page)).toEqual([])
+  const box = await input.boundingBox()
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  const button = await page.locator('[data-testid="weather-threshold-save"]').boundingBox()
+  expect(button.height).toBeGreaterThanOrEqual(44)
+
+  await input.fill('80')
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('Die Regenmenge muss zwischen 0,5 und 50 mm liegen.')
+  await expect(input).toHaveAccessibleDescription(/Die Regenmenge muss zwischen/)
+  expect(await auditViolations(page)).toEqual([])
+}
+
+test('Verwaltung: Regenschwelle ist frei von axe-Verstößen, auch mit Fehlermeldung', async ({ page }) => {
+  await auditWeatherThreshold(page)
 })
 
 test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
@@ -594,6 +620,11 @@ test.describe('dunkles Design', () => {
     expect(await auditViolations(page)).toEqual([])
     await expandAdminSection(page, 'export')
     expect(await auditViolations(page)).toEqual([])
+  })
+
+  test('Verwaltung: Regenschwelle ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+    await auditWeatherThreshold(page)
+    await expect(page.locator('html')).toHaveClass(/dark/)
   })
 
   // Die Links im Fließtext ("Noch kein Account? Registrieren") waren im

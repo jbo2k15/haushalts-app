@@ -254,9 +254,13 @@ model FairnessSettings {
 // Haushaltsweite App-Einstellungen (Singleton, fixe id "singleton").
 // registrationEnabled: Selbst-Registrierung erlaubt? Standard aus; Admins
 // schalten sie in den Einstellungen um (siehe lib/appSettings.js).
+// weatherRainThresholdMM: Regenmenge seit Mitternacht, ab der wetterabhängige
+// Aufgaben entfallen. Leer = noch nie in der Verwaltung gesetzt, dann gilt
+// WEATHER_RAIN_THRESHOLD_MM bzw. der Standard (siehe services/weather.js).
 model AppSettings {
-  id                  String  @id @default("singleton")
-  registrationEnabled Boolean @default(false)
+  id                     String  @id @default("singleton")
+  registrationEnabled    Boolean @default(false)
+  weatherRainThresholdMM Float?
 }
 
 // Singleton (fixe id "singleton") mit dem Stand des letzten erfolgreichen
