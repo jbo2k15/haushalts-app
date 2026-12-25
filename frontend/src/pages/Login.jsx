@@ -62,7 +62,7 @@ export default function Login() {
           </Button>
           <div className="text-center text-sm text-ink-muted space-y-1 pt-1">
             <div><Link to="/forgot-password" className="text-primary">Passwort vergessen?</Link></div>
-            {registrationEnabled && <div>Noch kein Account? <Link to="/register" className="text-primary">Registrieren</Link></div>}
+            {registrationEnabled && <div>Noch kein Account? <Link to="/register" className="text-primary underline">Registrieren</Link></div>}
           </div>
         </form>
       </main>

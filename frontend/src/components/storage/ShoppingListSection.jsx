@@ -40,7 +40,6 @@ export default function ShoppingListSection({ refreshKey, onChanged }) {
           key={item.id}
           type="button"
           onClick={() => handleCheck(item)}
-          aria-label={`${item.name} als eingekauft markieren`}
           data-testid="shopping-list-row"
           data-item-name={item.name}
           className="w-full flex items-center gap-3 px-4 py-2.5 border-b border-outline last:border-b-0 text-left cursor-pointer touch-manipulation hover:bg-surface-container-high"
@@ -48,6 +47,11 @@ export default function ShoppingListSection({ refreshKey, onChanged }) {
           <span aria-hidden="true" className="w-5 h-5 rounded shrink-0 border-2 border-outline-strong" />
           <span className="flex-1 text-sm text-ink truncate">{item.name}</span>
           <span className="text-xs text-ink-faint shrink-0">{item.locationName}</span>
+          {/* Der Name des Knopfes entsteht aus dem sichtbaren Text (Artikel und
+              Lagerort) plus diesem Zusatz. Ein eigenes aria-label würde den
+              Lagerort verschlucken; Sprachsteuerung fände die Zeile dann nicht
+              über das, was auf dem Bildschirm steht (WCAG 2.5.3). */}
+          <span className="sr-only">als eingekauft markieren</span>
         </button>
       ))}
     </Card>
