@@ -22,7 +22,7 @@ Daraus ergibt sich der Umfang:
 |---|---|
 | nur Doku (`*.md`) | Schritt 5 und 6 |
 | `backend/` | Schritt 2, 5, 6 |
-| `.github/workflows/` | Schritt 5, 6, 7; den Lauf der CI am Pull Request abwarten, lokal lässt sich ein Workflow nicht prüfen |
+| `.github/workflows/` | Schritt 5, 6, 7, 8; den Lauf der CI am Pull Request abwarten, lokal lässt sich ein Workflow nicht prüfen |
 | `frontend/` | Schritt 3, 4, 5, 6 |
 | Routen, Anmeldung, Rechte, Schema, Abhängigkeiten | alle Schritte |
 
@@ -99,7 +99,13 @@ Treffer einzeln beurteilen (Testwerte und Variablennamen sind in Ordnung, echte 
 - Partner-Schnittstelle berührt: passende `SCHNITTSTELLE-*.md` aktualisiert.
 - Lockfiles: nur geändert, wenn sich Abhängigkeiten geändert haben, und dann mit npm 12 oder neuer erzeugt.
 
-## 7. Nach dem Push
+## 7. Unabhängige Durchsicht
+
+Für alles außer reiner Doku und Kleinigkeiten: den Agenten `durchsicht` auf den Zweig ansetzen. Er kennt die Entstehung nicht und liest nur das Ergebnis. Befunde der Stufen „sperrt den Merge“ und „vor dem Merge beheben“ beheben und die Schritte oben wiederholen. Jeden Befund, der bewusst offen bleibt, mit Begründung in den Text des Pull Requests schreiben.
+
+Ist der Agent in der Sitzung nicht verfügbar, das im Bericht unter „Nicht geprüft“ nennen.
+
+## 8. Nach dem Push
 
 Die CI ist die maßgebliche Prüfung (Node 26, frische Installation). Lauf abwarten und das Ergebnis lesen, nicht annehmen:
 
