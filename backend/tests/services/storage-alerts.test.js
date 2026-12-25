@@ -23,7 +23,7 @@ async function createUser(overrides = {}) {
 describe('checkLowStockAlerts', () => {
   it('pusht einmalig, wenn ein Artikel neu unter die Mindestmenge fällt', async () => {
     const user = await createUser()
-    const item = await makeItem(0, 1)
+    await makeItem(0, 1)
 
     await checkLowStockAlerts()
 
@@ -33,7 +33,7 @@ describe('checkLowStockAlerts', () => {
 
   it('pusht nicht erneut, solange derselbe Artikel weiter knapp bleibt', async () => {
     await createUser()
-    const item = await makeItem(0, 1)
+    await makeItem(0, 1)
 
     await checkLowStockAlerts()
     await checkLowStockAlerts()
@@ -64,7 +64,7 @@ describe('checkLowStockAlerts', () => {
   })
 
   it('bündelt mehrere neu knappe Artikel in einer Nachricht', async () => {
-    const user = await createUser()
+    await createUser()
     const location = await createLocation({ name: 'Garage' })
     const category = await createCategory(location.id, { name: 'Konserven' })
     await createItem(category.id, { name: 'Milch', quantity: 0, minQuantity: 1 })

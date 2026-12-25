@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, vi, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import request from 'supertest'
 import bcrypt from 'bcryptjs'
 import { createHash } from 'crypto'

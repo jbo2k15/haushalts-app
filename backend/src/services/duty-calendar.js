@@ -78,6 +78,9 @@ export function dutyFromEvent(event, { filter = '', label = '' } = {}) {
   // Aufgabentitel der App sind reiner Text, und der Titel landet auch in der
   // Push-Erinnerung.
   const summary = rawSummary
+    // Die Zeichenklasse zählt Emoji-Bausteine (Variantenwähler, Verbinder,
+    // Hauttöne) absichtlich einzeln auf: jeder davon soll für sich verschwinden.
+    // eslint-disable-next-line no-misleading-character-class
     .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()

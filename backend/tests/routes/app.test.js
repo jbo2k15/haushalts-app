@@ -137,7 +137,7 @@ describe('GET /api/events (SSE)', () => {
     const server = app.listen(0)
     try {
       const { port } = server.address()
-      await new Promise((resolve, reject) => {
+      await new Promise(resolve => {
         const req = http.get(`http://127.0.0.1:${port}/api/events?ticket=${ticket}`, res => {
           expect(res.statusCode).toBe(200)
           expect(res.headers['content-type']).toContain('text/event-stream')

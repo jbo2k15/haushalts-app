@@ -31,7 +31,6 @@ export default function Settings() {
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushSupported, setPushSupported] = useState(false)
   const [settings, setSettings] = useState({ dailyTime: '21:00', weeklyDay: 6, weeklyTime: '09:00', monthlyDay: 1, monthlyTime: '09:00' })
-  const [globalSettings, setGlobalSettings] = useState(null)
   const [saved, setSaved] = useState(false)
   const [name, setName] = useState(user?.name || '')
   const [nameSaved, setNameSaved] = useState(false)
@@ -51,7 +50,6 @@ export default function Settings() {
     api.get('/users/notifications').then(data => {
       if (data.global) {
         setSettings(data.global)
-        setGlobalSettings(data.global)
       }
     }).catch(() => {})
 
