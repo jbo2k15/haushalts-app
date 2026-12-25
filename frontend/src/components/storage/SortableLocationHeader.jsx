@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { api } from '../../api/client.js'
-import Button from '../ui/Button.jsx'
 
 // Lagerort-Zeile mit Drag-Handle + Umbenennen/Löschen - nur für Admins
 // gerendert, innerhalb von ManageLocationsModal.jsx (Orte umsortieren/
@@ -28,12 +27,16 @@ export default function SortableLocationHeader({ location, onRename, onDelete })
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 py-2 border-b border-outline last:border-b-0">
       <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing" data-testid="location-drag-handle">⠿</span>
       {editing ? (
-        <form onSubmit={handleRename} className="flex-1 min-w-0 flex items-center gap-2">
-          <input autoFocus aria-label="Name des Lagerorts" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
-          <Button type="submit" size="md" className="text-xs px-2 py-1">OK</Button>
-          {/* Löschen steht nur im Bearbeiten, nicht neben "Bearbeiten" in der
-              Zeile (DESIGN.md, Bedienmuster 4). */}
-          <button type="button" onClick={onDelete} className="min-h-11 -my-2 px-2 text-xs text-danger hover:underline" aria-label={`${location.name} löschen`}>Löschen</button>
+        <form onSubmit={handleRename} className="flex-1 min-w-0 space-y-1">
+          <input autoFocus aria-label="Name des Lagerorts" value={name} onChange={e => setName(e.target.value)} className="w-full rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
+          {/* Löschen liegt nur im Bearbeiten und steht abgesetzt links, weit
+              weg von "OK" (DESIGN.md, Bedienmuster 4). */}
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={onDelete} className="min-h-11 px-2 -ml-2 text-xs text-danger hover:underline" aria-label={`${location.name} löschen`}>Löschen</button>
+            <span className="flex-1" />
+            <button type="button" onClick={() => { setName(location.name); setEditing(false) }} className="min-h-11 px-2 text-xs text-ink-muted hover:underline">Abbrechen</button>
+            <button type="submit" className="min-h-11 px-3 text-xs font-semibold text-primary hover:underline">OK</button>
+          </div>
         </form>
       ) : (
         <>

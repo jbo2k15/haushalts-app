@@ -32,7 +32,7 @@ export default function GlobalPauseCard({ embedded = false, onChanged }) {
     setLoading(true)
     api.get('/pauses/global')
       .then(data => { setPause(data); onChangedRef.current?.(data) })
-      .catch(() => setPause(null))
+      .catch(() => { setPause(null); onChangedRef.current?.(null, { failed: true }) })
       .finally(() => setLoading(false))
   }
 
@@ -72,12 +72,12 @@ export default function GlobalPauseCard({ embedded = false, onChanged }) {
         {loading && <p className="text-sm text-ink-faint">Lädt…</p>}
         {!loading && !pause && (
           <form onSubmit={startPause} className="space-y-3">
-            {embedded && <p className="text-xs text-ink-faint">In dieser Zeit erscheint keine Aufgabe und niemand wird erinnert, zum Beispiel im Urlaub.</p>}
+            {embedded && <p className="text-xs text-ink-faint">In dieser Zeit erscheinen tägliche, wöchentliche und monatliche Aufgaben nicht und es wird nicht an sie erinnert, zum Beispiel im Urlaub. Einmalige Aufgaben, Abfalltermine und Dienste laufen weiter.</p>}
             <div className="grid grid-cols-2 gap-3">
               <input type="date" required aria-label="Globale Pause von" className={inputCls} value={pauseFrom} onChange={e => setPauseFrom(e.target.value)} />
               <input type="date" required aria-label="Globale Pause bis" className={inputCls} value={pauseTo} onChange={e => setPauseTo(e.target.value)} />
             </div>
-            <Button type="submit" variant="primary" className="w-full">Pause starten</Button>
+            <Button type="submit" variant="primary" className="w-full min-h-11">Pause starten</Button>
           </form>
         )}
         {!loading && pause && (
@@ -90,7 +90,7 @@ export default function GlobalPauseCard({ embedded = false, onChanged }) {
               <span className="text-ink-muted">Bis</span>
               <span className="font-medium text-ink">{formatDate(pause.pauseTo)}</span>
             </div>
-            <Button onClick={endPause} variant="secondary" className="w-full">
+            <Button onClick={endPause} variant="secondary" className="w-full min-h-11">
               Beenden
             </Button>
           </>

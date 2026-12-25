@@ -8,7 +8,7 @@ import UnmatchedWasteCard from './UnmatchedWasteCard.jsx'
 import Card from '../ui/Card.jsx'
 import Button from '../ui/Button.jsx'
 import Disclosure from '../ui/Disclosure.jsx'
-import { TYPE_LABELS } from './constants.js'
+import { TYPE_LABELS, statusText } from './constants.js'
 
 function formatDate(str) {
   return str.split('-').reverse().join('.')
@@ -21,7 +21,7 @@ function formatDate(str) {
 export default function TasksTab({
   tasks, sensors, onDragEnd,
   showForm, onOpenForm, onCloseForm, onSubmit, form, setForm, onEdit,
-  globalPause, onGlobalPauseChanged, pauseOpen, onTogglePause,
+  tasksStatus, globalPause, globalPauseStatus, onGlobalPauseChanged, pauseOpen, onTogglePause,
 }) {
   const openButtonRef = useRef(null)
   const wasOpen = useRef(false)
@@ -34,8 +34,8 @@ export default function TasksTab({
     wasOpen.current = showForm
   }, [showForm])
 
-  const pauseSummary = globalPause === undefined
-    ? ''
+  const pauseSummary = globalPauseStatus !== 'ok'
+    ? statusText(globalPauseStatus)
     : globalPause
       ? `Pause vom ${formatDate(globalPause.pauseFrom)} bis ${formatDate(globalPause.pauseTo)}`
       : 'Keine Pause aktiv'
@@ -45,7 +45,7 @@ export default function TasksTab({
       <UnmatchedWasteCard />
 
       {!showForm && (
-        <Button ref={openButtonRef} variant="primary" onClick={onOpenForm} className="w-full">
+        <Button ref={openButtonRef} variant="primary" onClick={onOpenForm} className="w-full min-h-11">
           + Neue Aufgabe
         </Button>
       )}
@@ -55,8 +55,8 @@ export default function TasksTab({
           <h2 id="new-task-heading" className="text-sm font-semibold text-ink">Neue Aufgabe</h2>
           <TaskFormFields form={form} setForm={setForm} />
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={onCloseForm} className="flex-1">Abbrechen</Button>
-            <Button type="submit" variant="primary" className="flex-[2]">Aufgabe erstellen</Button>
+            <Button type="button" variant="secondary" onClick={onCloseForm} className="flex-1 min-h-11">Abbrechen</Button>
+            <Button type="submit" variant="primary" className="flex-[2] min-h-11">Aufgabe erstellen</Button>
           </div>
         </form>
       )}
@@ -71,6 +71,10 @@ export default function TasksTab({
         </Card>
       )}
 
+      {tasksStatus === 'error' && (
+        <p role="alert" className="text-sm text-danger">Die Aufgaben konnten nicht geladen werden. Bitte die Seite neu laden.</p>
+      )}
+
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         {['daily', 'weekly', 'monthly', 'once'].map(type => {
           // Abfallkalender- und Dienstplan-Aufgaben werden nicht von Hand
@@ -82,7 +86,7 @@ export default function TasksTab({
                 <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">{TYPE_LABELS[type]}</h2>
               </div>
               <SortableContext items={group.map(t => t.id)} strategy={verticalListSortingStrategy}>
-                {group.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">Keine Aufgaben</p>}
+                {group.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">{tasksStatus === 'ok' ? 'Keine Aufgaben' : statusText(tasksStatus)}</p>}
                 {group.map(task => (
                   <SortableTask key={task.id} task={task} onEdit={onEdit} />
                 ))}

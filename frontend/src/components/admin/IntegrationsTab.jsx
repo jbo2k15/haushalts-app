@@ -4,12 +4,13 @@ import Disclosure from '../ui/Disclosure.jsx'
 import WeatherStatusCard from './WeatherStatusCard.jsx'
 import DutyTasksCard from './DutyTasksCard.jsx'
 import UnmatchedWasteCard from './UnmatchedWasteCard.jsx'
+import { statusText } from './constants.js'
 import DisplayAdminSection from '../display/DisplayAdminSection.jsx' // Familien-Display
 
 // Reiter "Anbindungen" der Verwaltung: alles, was von außen kommt oder nach
 // außen geht (Wetter, Abfallkalender, Dienstplan, Familien-Display, Datei).
 export default function IntegrationsTab({
-  wasteTasks, dutyTasks, onDeleteTask, onExport, onImport,
+  wasteTasks, dutyTasks, tasksStatus, onDeleteTask, onExport, onImport,
   users, onUsersChanged, openSection, onToggleSection,
 }) {
   const upcoming = wasteTasks.filter(t => t.isActive).length
@@ -26,10 +27,10 @@ export default function IntegrationsTab({
         <Disclosure
           {...section('abfallkalender')}
           title="Abfallkalender"
-          summary={upcoming === 0 ? 'Kein Termin steht bevor' : upcoming === 1 ? '1 Termin steht bevor' : `${upcoming} Termine stehen bevor`}
+          summary={tasksStatus !== 'ok' ? statusText(tasksStatus) : upcoming === 0 ? 'Kein Termin steht bevor' : upcoming === 1 ? '1 Termin steht bevor' : `${upcoming} Termine stehen bevor`}
         >
           <Card className="overflow-hidden" data-testid="waste-tasks-card">
-            {wasteTasks.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">Keine Termine</p>}
+            {wasteTasks.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">{tasksStatus === 'ok' ? 'Keine Termine' : statusText(tasksStatus)}</p>}
             {wasteTasks.map(task => (
               <div key={task.id} className="flex items-center gap-3 px-4 py-3 border-b border-outline">
                 <div className="flex-1 min-w-0">
@@ -56,7 +57,7 @@ export default function IntegrationsTab({
         <Disclosure
           {...section('dienstplan')}
           title="Dienstplan"
-          summary={dutyTasks.length === 0 ? 'Keine Dienste vorgemerkt' : dutyTasks.length === 1 ? '1 Dienst vorgemerkt' : `${dutyTasks.length} Dienste vorgemerkt`}
+          summary={tasksStatus !== 'ok' ? statusText(tasksStatus) : dutyTasks.length === 0 ? 'Keine Dienste vorgemerkt' : dutyTasks.length === 1 ? '1 Dienst vorgemerkt' : `${dutyTasks.length} Dienste vorgemerkt`}
         >
           <DutyTasksCard dutyTasks={dutyTasks} onDelete={onDeleteTask} embedded />
         </Disclosure>
@@ -67,7 +68,7 @@ export default function IntegrationsTab({
 
         <Disclosure {...section('export')} title="Export und Import" summary="Aufgaben als Datei sichern oder einlesen">
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={onExport} className="flex-1">
+            <Button variant="secondary" onClick={onExport} className="flex-1 min-h-11">
               ↓ Exportieren
             </Button>
             <label className="flex-1 min-h-11 flex items-center justify-center border border-outline-strong text-ink rounded-control py-2 text-sm font-medium text-center cursor-pointer hover:bg-surface-container-high transition-colors focus-within:ring-2 focus-within:ring-primary">

@@ -5,6 +5,26 @@ import DifficultyField from '../fairness/DifficultyField.jsx' // Fairness-Statis
 
 const TYPES = ['daily', 'weekly', 'monthly', 'once']
 
+// Was hinter "Mehr Optionen" vom Üblichen abweicht, in Worten. Zugeklappt
+// steht das in der Zeile, damit kein gesetzter Wert unsichtbar mitgeschickt
+// wird. Nur Angaben, die beim gewählten Typ auch gelten (siehe handleSubmit
+// in Admin.jsx).
+function describeOptions(form) {
+  const parts = []
+  if (form.priority === 'high') parts.push('Priorität hoch')
+  if (form.priority === 'low') parts.push('Priorität niedrig')
+  if (form.type === 'daily' && form.weekdays.length > 0) parts.push(`nur ${WEEKDAY_ORDER.filter(d => form.weekdays.includes(d)).map(d => WEEKDAY_LABELS[d]).join(', ')}`)
+  if (form.type === 'weekly' && form.fixedWeekday !== '') parts.push(`immer ${WEEKDAY_LABELS[form.fixedWeekday]}`)
+  if (form.type === 'monthly' && form.fixedDayOfMonth !== '') parts.push(`am ${form.fixedDayOfMonth}.`)
+  if (form.type === 'monthly' && Number(form.monthlyInterval) > 1) parts.push(`alle ${form.monthlyInterval} Monate`)
+  if (form.type === 'daily' && form.timeOfDay) parts.push(TIME_OF_DAY_LABELS[form.timeOfDay].toLowerCase())
+  if ((form.type === 'daily' || form.type === 'weekly') && form.allowMultiple) parts.push('mehrfach erledigbar')
+  if (form.type === 'daily' && form.weatherDependent) parts.push('entfällt bei Regen')
+  if (form.type !== 'once' && (form.pauseFrom || form.pauseTo)) parts.push('Pause')
+  if (!form.isActive) parts.push('nicht aktiv')
+  return parts.join(' · ')
+}
+
 // Die Formularfelder für eine Aufgabe (geteilt zwischen "Neue Aufgabe" und dem
 // Bearbeiten-Dialog). Kontrolliert über form/setForm des Elternteils.
 //
@@ -76,8 +96,8 @@ export default function TaskFormFields({ form, setForm, optionsOpen = false }) {
         >
           <span className="flex-1">
             <span className={`block text-sm text-ink ${showOptions ? 'font-semibold' : 'font-medium'}`}>Mehr Optionen</span>
-            <span className="block text-xs text-ink-muted mt-0.5">
-              {showOptions ? 'Alles hier ist freiwillig' : 'Priorität, feste Tage, Tageszeit, Wetter, Pause'}
+            <span className="block text-xs text-ink-muted mt-0.5" data-testid="task-more-options-summary">
+              {showOptions ? 'Alles hier ist freiwillig' : (describeOptions(form) || 'Priorität, feste Tage, Tageszeit, Wetter, Pause')}
             </span>
           </span>
           <ChevronDown aria-hidden="true" size={20} className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${showOptions ? 'rotate-180' : ''}`} />
@@ -87,7 +107,7 @@ export default function TaskFormFields({ form, setForm, optionsOpen = false }) {
             {form.type === 'daily' && (
               <fieldset>
                 <legend className="block text-sm text-ink-muted mb-1">Nur an diesen Wochentagen</legend>
-                <div className="grid grid-cols-7 gap-1">
+                <div className="grid grid-cols-4 gap-1.5">
                   {WEEKDAY_ORDER.map(i => (
                     <button type="button" key={i} onClick={() => toggleWeekday(i)}
                       aria-pressed={form.weekdays.includes(i)}

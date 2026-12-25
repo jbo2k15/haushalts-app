@@ -222,8 +222,12 @@ test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
   await expect(manageDialog.getByRole('button', { name: 'A11y-Testort löschen' })).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
 
-  // Umbenennen-Formular wieder schließen (kein Cancel-Button, nur Submit).
-  await page.getByRole('button', { name: 'OK' }).click()
+  // Abbrechen verwirft die Eingabe und schließt das Formular.
+  await page.getByLabel('Name des Lagerorts').fill('A11y-Verworfen')
+  await manageDialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByLabel('Name des Lagerorts')).toHaveCount(0)
+  await expect(manageDialog.getByText('A11y-Testort')).toBeVisible()
+  await expect(manageDialog.getByText('A11y-Verworfen')).toHaveCount(0)
 
   // Modal schließen - der neu angelegte Ort ist automatisch aktiv, die
   // Kategorie-Verwaltung passiert auf der Hauptseite, nicht im Modal.
@@ -234,6 +238,17 @@ test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
   await page.getByRole('button', { name: 'Anlegen' }).click()
   await expect(page.getByText('A11y-Testkategorie')).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
+
+  // Kategorie bearbeiten: Löschen liegt nur hier, abgesetzt von "OK";
+  // Abbrechen verwirft die Eingabe.
+  await expect(page.getByRole('button', { name: 'A11y-Testkategorie löschen' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'A11y-Testkategorie bearbeiten' }).click()
+  await expect(page.getByRole('button', { name: 'A11y-Testkategorie löschen' })).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.getByLabel('Name der Kategorie').fill('A11y-Verworfen')
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByLabel('Name der Kategorie')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'A11y-Testkategorie' })).toBeVisible()
 
   // Aufräumen: sonst bleibt der Testort für nachfolgende Storage-Tests im
   // selben Testlauf bestehen und macht z. B. "+ Kategorie" mehrdeutig.

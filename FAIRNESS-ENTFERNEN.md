@@ -16,7 +16,7 @@ Danach den Backend-Container neu starten. Wirkung:
 
 - Die Karte in der Ruhmeshalle, die Aufwand-Auswahl und -Badges in der
   Verwaltung, der Einstufungs-Hinweis und der Abschnitt „Fairness-Statistik“
-  in den Einstellungen verschwinden.
+  in der Verwaltung (Reiter „Haushalt“) verschwinden.
 - Alle `/api/fairness/*`-Routen antworten mit 404 (außer `/config`, das
   `enabled: false` meldet).
 - Der Urlaubsmodus schreibt keine Urlaubszeiten mehr mit.
@@ -62,7 +62,8 @@ Jede Stelle ist im Code mit `Fairness-Statistik` kommentiert
   `useFairnessConfig` (Abhängigkeit des Stats-Effekts zurück auf `[]`)
 - `frontend/src/components/StatsSection.jsx`: `useFairnessConfig`, „· Punkte“
 - `frontend/src/pages/Admin.jsx`: `<RatingHint />`, `difficulty` in `startEdit`
-- `frontend/src/pages/Settings.jsx`: `<FairnessAdminSection />`
+- `frontend/src/components/admin/HouseholdTab.jsx`: `<FairnessAdminSection />`,
+  `useFairnessConfig` und der Abschnitt „Fairness-Statistik“ (`Disclosure`)
 - `frontend/src/components/admin/TaskFormFields.jsx`: `<DifficultyField />`
 - `frontend/src/components/admin/SortableTask.jsx`: `<DifficultyBadge />`
 - `frontend/src/components/admin/constants.js`: `difficulty` in `EMPTY_FORM`

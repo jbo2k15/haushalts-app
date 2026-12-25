@@ -140,13 +140,13 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
         </div>
 
         <div className="flex gap-2 pt-2">
-          <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>Abbrechen</Button>
-          <Button type="submit" variant="primary" className="flex-1">Speichern</Button>
+          <Button type="button" variant="secondary" className="flex-1 min-h-11" onClick={onClose}>Abbrechen</Button>
+          <Button type="submit" variant="primary" className="flex-1 min-h-11">Speichern</Button>
         </div>
 
         {item && (
           <div className="border-t border-outline pt-2">
-            <Button type="button" variant="ghost" className="w-full text-danger" onClick={handleDelete} data-testid="item-delete">
+            <Button type="button" variant="ghost" className="w-full min-h-11 text-danger" onClick={handleDelete} data-testid="item-delete">
               Artikel löschen
             </Button>
           </div>

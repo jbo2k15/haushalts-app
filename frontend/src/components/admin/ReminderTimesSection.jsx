@@ -70,7 +70,7 @@ export default function ReminderTimesSection({ value, onSaved }) {
           />
         </div>
       </div>
-      <Button type="submit" variant="primary" data-testid="save-notification-settings">
+      <Button type="submit" variant="primary" className="min-h-11" data-testid="save-notification-settings">
         {saved ? 'Gespeichert ✓' : 'Zeiten speichern'}
       </Button>
     </form>

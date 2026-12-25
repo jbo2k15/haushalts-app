@@ -23,6 +23,10 @@ const TABS = [
   { id: 'anbindungen', label: 'Anbindungen', hint: 'Wetter, Kalender, Display und Datei' },
 ]
 
+// Als Funktion außerhalb der Komponente, damit die Lade-Funktionen nur vom
+// (stabilen) setStatus abhängen.
+const withStatus = (key, value) => current => ({ ...current, [key]: value })
+
 // Verwaltung: alles, was für den ganzen Haushalt gilt, in drei Reitern
 // (DESIGN.md, Bedienmuster 1). Der Reiter steht in der Adresse
 // (/admin?tab=haushalt), damit Zurück, Neuladen und Verweise aus den
@@ -43,8 +47,11 @@ export default function Admin() {
   // Selbst-Registrierung (Standard: aus). null = Zustand noch nicht geladen.
   const [registrationEnabled, setRegistrationEnabled] = useState(null)
   const [reminderTimes, setReminderTimes] = useState(null)
-  // undefined = noch nicht geladen, null = keine Pause.
-  const [globalPause, setGlobalPause] = useState(undefined)
+  const [globalPause, setGlobalPause] = useState(null)
+  // Je Quelle 'loading' | 'ok' | 'error'. Die zugeklappten Zeilen zeigen ihren
+  // Stand nur, wenn er wirklich geladen ist - ein fehlgeschlagener Abruf darf
+  // nicht wie "0 Personen" oder "Keine Pause aktiv" aussehen.
+  const [status, setStatus] = useState({ tasks: 'loading', users: 'loading', reminderTimes: 'loading', globalPause: 'loading' })
   const sensors = useSensors(
     useSensor(MouseSensor),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
@@ -53,9 +60,10 @@ export default function Admin() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  // Eine angefangene neue Aufgabe bleibt beim Reiterwechsel erhalten (form und
+  // showForm liegen hier), damit ein versehentlicher Wechsel nichts verwirft.
   function selectTab(id) {
     setOpenSection(null)
-    setShowForm(false)
     setSearchParams(id === 'aufgaben' ? {} : { tab: id }, { replace: true })
   }
 
@@ -64,14 +72,26 @@ export default function Admin() {
   }
 
   async function loadUsers() {
-    try { setUsers(await api.get('/users')) } catch {}
+    try {
+      setUsers(await api.get('/users'))
+      setStatus(withStatus('users', 'ok'))
+    } catch {
+      setStatus(withStatus('users', 'error'))
+    }
+  }
+
+  function handleGlobalPause(pause, info) {
+    setGlobalPause(pause)
+    setStatus(withStatus('globalPause', info?.failed ? 'error' : 'ok'))
   }
 
   useEffect(() => {
     loadUsers()
     api.get('/auth/config').then(cfg => setRegistrationEnabled(cfg?.registrationEnabled === true)).catch(() => {})
-    api.get('/users/notifications').then(data => setReminderTimes(data.global ?? DEFAULT_REMINDER_TIMES)).catch(() => {})
-    api.get('/pauses/global').then(setGlobalPause).catch(() => setGlobalPause(null))
+    api.get('/users/notifications')
+      .then(data => { setReminderTimes(data.global ?? DEFAULT_REMINDER_TIMES); setStatus(withStatus('reminderTimes', 'ok')) })
+      .catch(() => setStatus(withStatus('reminderTimes', 'error')))
+    api.get('/pauses/global').then(handleGlobalPause).catch(() => handleGlobalPause(null, { failed: true }))
   }, [])
 
   function closeEditModal() {
@@ -100,7 +120,10 @@ export default function Admin() {
     try {
       const data = await api.get('/tasks/admin')
       setTasks(data)
-    } catch {}
+      setStatus(withStatus('tasks', 'ok'))
+    } catch {
+      setStatus(withStatus('tasks', 'error'))
+    }
   }
 
   useEffect(() => { loadTasks() }, [])
@@ -270,8 +293,10 @@ export default function Admin() {
                   form={form}
                   setForm={setForm}
                   onEdit={startEdit}
+                  tasksStatus={status.tasks}
                   globalPause={globalPause}
-                  onGlobalPauseChanged={setGlobalPause}
+                  globalPauseStatus={status.globalPause}
+                  onGlobalPauseChanged={handleGlobalPause}
                   pauseOpen={openSection === 'global-pause'}
                   onTogglePause={() => toggleSection('global-pause')}
                 />
@@ -280,6 +305,8 @@ export default function Admin() {
             {tab === 'haushalt' && (
               <HouseholdTab
                 users={users}
+                usersStatus={status.users}
+                reminderTimesStatus={status.reminderTimes}
                 currentUserId={user?.id}
                 onUsersChanged={loadUsers}
                 registrationEnabled={registrationEnabled}
@@ -294,6 +321,7 @@ export default function Admin() {
               <IntegrationsTab
                 wasteTasks={wasteTasks}
                 dutyTasks={dutyTasks}
+                tasksStatus={status.tasks}
                 onDeleteTask={deleteTask}
                 onExport={handleExport}
                 onImport={handleImport}

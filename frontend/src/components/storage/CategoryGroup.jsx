@@ -58,6 +58,12 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
     await onChanged()
   }
 
+  function cancelEdit() {
+    setName(category.name)
+    setDefaultMinQuantity(quantityInputValue(category.defaultMinQuantity))
+    setEditing(false)
+  }
+
   async function handleDelete() {
     const ok = await dialog.confirm({
       title: 'Kategorie löschen?',
@@ -75,17 +81,24 @@ export default function CategoryGroup({ category, sortMode, onChanged, onAddItem
       <div className="sticky top-0 z-10 px-3 py-2 bg-surface-container-high border-t border-b border-outline flex items-center gap-2">
         <span {...attributes} {...listeners} style={{ touchAction: 'none' }} className="text-ink-faint cursor-grab active:cursor-grabbing text-sm" data-testid="category-drag-handle">⠿</span>
         {editing ? (
-          <form onSubmit={handleSave} className="flex-1 min-w-0 flex items-center gap-2">
-            <input autoFocus aria-label="Name der Kategorie" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
-            <input
-              type="text" inputMode="decimal" value={defaultMinQuantity} onChange={e => setDefaultMinQuantity(e.target.value)}
-              aria-label="Standard-Mindestmenge für Artikel dieser Kategorie"
-              title="Standard-Mindestmenge für Artikel dieser Kategorie"
-              className="w-14 rounded-control border border-outline-strong px-1 py-1 text-xs bg-surface-container"
-            />
-            <button type="submit" className="min-h-11 -my-2 px-2 text-xs text-primary hover:underline shrink-0">OK</button>
-            {/* Löschen liegt im Bearbeiten, nicht dauerhaft in der Kopfzeile. */}
-            <button type="button" onClick={handleDelete} className="min-h-11 -my-2 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`${category.name} löschen`}>Löschen</button>
+          <form onSubmit={handleSave} className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-center gap-2">
+              <input autoFocus aria-label="Name der Kategorie" value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 rounded-control border border-outline-strong px-2 py-1 text-xs bg-surface-container" />
+              <input
+                type="text" inputMode="decimal" value={defaultMinQuantity} onChange={e => setDefaultMinQuantity(e.target.value)}
+                aria-label="Standard-Mindestmenge für Artikel dieser Kategorie"
+                title="Standard-Mindestmenge für Artikel dieser Kategorie"
+                className="w-14 rounded-control border border-outline-strong px-1 py-1 text-xs bg-surface-container"
+              />
+            </div>
+            {/* Löschen liegt nur im Bearbeiten und steht abgesetzt links, weit
+                weg von "OK" (DESIGN.md, Bedienmuster 4). */}
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={handleDelete} className="min-h-11 px-2 -ml-2 text-xs text-danger hover:underline" aria-label={`${category.name} löschen`}>Löschen</button>
+              <span className="flex-1" />
+              <button type="button" onClick={cancelEdit} className="min-h-11 px-2 text-xs text-ink-muted hover:underline">Abbrechen</button>
+              <button type="submit" className="min-h-11 px-3 -mr-2 text-xs font-semibold text-primary hover:underline">OK</button>
+            </div>
           </form>
         ) : (
           <>

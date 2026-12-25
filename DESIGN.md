@@ -72,8 +72,9 @@ Entschieden am 25.12.2026, gültig für alle Ansichten:
 
 Die Regeln oben gelten für alles Neue. Der Bestand weicht an diesen Stellen noch ab:
 
-- Im Vorrat sind die Griffe zum Sortieren kleiner als 44 px, ebenso einzelne Knöpfe außerhalb der umgebauten Ansichten (der gemeinsame `Button` ist 36 px hoch).
-- „Löschen“ steht noch in der Zeile bei den nachgetragenen Urlaubszeiten (Fairness) sowie bei abgelaufenen Abfall- und Dienstplan-Einträgen; dort gibt es kein Bearbeiten, in dem es liegen könnte.
+- Die Griffe zum Sortieren sind kleiner als 44 px, ebenso Knöpfe, die noch nicht angefasst wurden (der gemeinsame `Button` ist 36 px hoch; wer ihn neu einsetzt, gibt ihm `min-h-11`).
+- „Löschen“ steht noch in der Zeile bei den Personen (neben „Sperren“ und „Freischalten“), bei den nachgetragenen Urlaubszeiten (Fairness) sowie bei abgelaufenen Abfall- und Dienstplan-Einträgen. Für Personen, Abfall und Dienste gibt es kein Bearbeiten, in dem es liegen könnte.
+- Ungespeicherte Erinnerungszeiten gehen beim Wechsel des Reiters ohne Rückfrage verloren.
 - Einzelne Angaben sind kleiner als 12 px gesetzt (Navigation, Zusatzangaben).
 - Der Seitentitel im Browser lautet auf allen Seiten gleich.
 
