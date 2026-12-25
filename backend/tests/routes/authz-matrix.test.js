@@ -87,6 +87,7 @@ const MATRIX = {
   'GET /api/release-notes': 'USER',
   'PUT /api/release-notes/seen': 'USER',
   'GET /api/weather/status': 'ADMIN',
+  'PUT /api/weather/threshold': 'ADMIN',
   'GET /api/waste/status': 'ADMIN',
 
   // ── /api/storage (Lagerorte: Admin; Kategorien/Artikel: alle) ──────────────

@@ -3,8 +3,15 @@ import { broadcastTasksUpdated } from '../lib/sse.js'
 import { sendPushToUser } from './push.js'
 import { todayString, dateStringInBerlin } from '../lib/dates.js'
 import { isPausedOnDay, getGlobalPause, getIndividualPausesForTasks } from '../domain/pauses.js'
+import { getStoredRainThresholdMM, setStoredRainThresholdMM } from '../lib/appSettings.js'
+import { httpError } from '../lib/httpError.js'
 
 const DEFAULT_RAIN_THRESHOLD_MM = 5
+// Grenzen für die Einstellung in der Verwaltung. Unter 0,5 mm würde schon
+// Nieselregen oder Tau im Messwert jede Gießaufgabe streichen; über 50 mm
+// fällt hierzulande an einem Tag praktisch nie, die Aufgabe entfiele also nie.
+export const MIN_RAIN_THRESHOLD_MM = 0.5
+export const MAX_RAIN_THRESHOLD_MM = 50
 
 // Reine Summierfunktion, separat exportiert für Unit-Tests ohne fetch-Mock.
 // `times`/`precipitation` sind Open-Meteos minutely_15-Arrays (lokale Zeit,
@@ -17,7 +24,16 @@ export function sumPrecipitationSoFar(times, precipitation, nowLocalIso) {
   for (let i = 0; i < times.length; i++) {
     if (times[i] <= nowLocalIso) sum += precipitation[i] || 0
   }
-  return sum
+  // Open-Meteo liefert Zehntelmillimeter. Beim Addieren als Kommazahlen
+  // entsteht aus zehnmal 0,1 der Wert 0,9999999999999999: Die Verwaltung
+  // zeigte dann "1,0 mm", die Schwelle 1 galt aber als nicht erreicht.
+  // Deshalb auf die Genauigkeit runden, in der gemessen, angezeigt und die
+  // Schwelle eingestellt wird.
+  return roundToTenth(sum)
+}
+
+function roundToTenth(value) {
+  return Math.round(value * 10) / 10
 }
 
 function nowLocalBerlinIso() {
@@ -43,8 +59,34 @@ export async function fetchRainSoFarTodayMM(lat, lon) {
   return sumPrecipitationSoFar(times, precipitation, nowLocalBerlinIso())
 }
 
-function currentThresholdMM() {
-  return Number(process.env.WEATHER_RAIN_THRESHOLD_MM) || DEFAULT_RAIN_THRESHOLD_MM
+// Reihenfolge: Wert aus der Verwaltung, sonst WEATHER_RAIN_THRESHOLD_MM, sonst
+// der Standard. Die ENV-Variable bleibt damit der Startwert für Installationen,
+// die sie schon gesetzt haben, und wird erst durch das erste Speichern abgelöst.
+// Auch der Wert aus der ENV-Variable wird gerundet und in die Grenzen der
+// Verwaltung gezogen. Sonst stünde im Feld eine Zahl, die sich unverändert
+// nicht speichern lässt (60), oder eine andere als die, die gilt (2,25).
+async function currentThresholdMM() {
+  const stored = await getStoredRainThresholdMM()
+  if (stored != null) return stored
+  const fromEnv = Number(process.env.WEATHER_RAIN_THRESHOLD_MM)
+  if (!(fromEnv > 0)) return DEFAULT_RAIN_THRESHOLD_MM
+  return Math.min(MAX_RAIN_THRESHOLD_MM, Math.max(MIN_RAIN_THRESHOLD_MM, roundToTenth(fromEnv)))
+}
+
+// Speichert die Schwelle aus der Verwaltung. Verlangt eine echte Zahl (kein
+// Text wie "5"), damit ein Tippfehler im Aufrufer nicht still als 0 oder NaN
+// in der Datenbank landet. Gespeichert wird mit einer Nachkommastelle, genauer
+// ist die Messung nicht.
+export async function setRainThresholdMM(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw httpError(400, 'Bitte eine Zahl angeben.')
+  }
+  const rounded = roundToTenth(value)
+  if (rounded < MIN_RAIN_THRESHOLD_MM || rounded > MAX_RAIN_THRESHOLD_MM) {
+    throw httpError(400, 'Die Regenmenge muss zwischen 0,5 und 50 mm liegen.')
+  }
+  await setStoredRainThresholdMM(rounded)
+  return rounded
 }
 
 // Für die Anzeige in der Verwaltung: Konfigurationsstatus, Schwelle und der
@@ -55,7 +97,9 @@ export async function getWeatherStatus() {
   const status = await prisma.weatherStatus.findUnique({ where: { id: 'singleton' } })
   return {
     configured,
-    thresholdMM: currentThresholdMM(),
+    thresholdMM: await currentThresholdMM(),
+    minThresholdMM: MIN_RAIN_THRESHOLD_MM,
+    maxThresholdMM: MAX_RAIN_THRESHOLD_MM,
     rainMM: status?.rainMM ?? null,
     checkedAt: status?.checkedAt ?? null,
   }
@@ -84,7 +128,7 @@ export async function checkWeatherDependentTasks() {
   const lon = process.env.WEATHER_LON
   if (!lat || !lon) return // Feature nicht konfiguriert (kein Standort hinterlegt)
 
-  const threshold = currentThresholdMM()
+  const threshold = await currentThresholdMM()
 
   let rainMM
   try {

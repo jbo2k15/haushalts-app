@@ -75,6 +75,13 @@ describe('Anfragen ganz ohne Inhalt (angemeldet)', () => {
     expect(res.status).toBe(400)
   })
 
+  it('PUT /api/weather/threshold antwortet mit 400 statt 500', async () => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id))
+    expect(res.status).toBe(400)
+    expect(res.body.error).toEqual(expect.any(String))
+  })
+
   it('Umsortieren von Kategorien und Artikeln antwortet mit 400 statt 500', async () => {
     const user = await createUser()
     const location = await prisma.storageLocation.create({ data: { name: 'Keller', sortOrder: 0 } })
@@ -112,6 +119,19 @@ describe('Falsch typisierte Eingaben', () => {
     expect(res.status).toBe(400)
     const stored = await prisma.user.findUnique({ where: { id: user.id } })
     expect(await bcrypt.compare(PASSWORD, stored.passwordHash)).toBe(true)
+  })
+
+  it.each([
+    ['Text', '5'],
+    ['Liste', [5]],
+    ['Objekt', { valueOf: 5 }],
+    ['Wahrheitswert', true],
+    ['null', null],
+  ])('PUT /api/weather/threshold lehnt eine Regenmenge vom Typ %s ab und speichert nichts', async (_label, thresholdMM) => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })
+    expect(res.status).toBe(400)
+    expect(await prisma.appSettings.findUnique({ where: { id: 'singleton' } })).toBeNull()
   })
 
   it('POST /api/auth/reset-password lehnt ein neues Passwort als Liste ab und verbraucht den Link nicht', async () => {

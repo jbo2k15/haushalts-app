@@ -4,7 +4,7 @@ import prisma from '../../src/lib/prisma.js'
 
 vi.mock('../../src/services/push.js', () => ({ sendPushToUser: vi.fn() }))
 const { sendPushToUser } = await import('../../src/services/push.js')
-const { sumPrecipitationSoFar, checkWeatherDependentTasks, getWeatherStatus } = await import('../../src/services/weather.js')
+const { sumPrecipitationSoFar, checkWeatherDependentTasks, getWeatherStatus, setRainThresholdMM } = await import('../../src/services/weather.js')
 
 const ORIGINAL_LAT = process.env.WEATHER_LAT
 const ORIGINAL_LON = process.env.WEATHER_LON
@@ -60,6 +60,14 @@ describe('sumPrecipitationSoFar', () => {
   })
 })
 
+describe('sumPrecipitationSoFar: Rundung', () => {
+  it('ergibt aus zehnmal 0,1 mm genau 1 mm und nicht 0,9999999999999999', () => {
+    const times = Array.from({ length: 10 }, (_, i) => `2026-07-19T0${Math.floor(i / 4)}:${String((i % 4) * 15).padStart(2, '0')}`)
+    const precipitation = times.map(() => 0.1)
+    expect(sumPrecipitationSoFar(times, precipitation, '2026-07-19T10:00')).toBe(1)
+  })
+})
+
 describe('checkWeatherDependentTasks', () => {
   it('tut nichts, wenn WEATHER_LAT/WEATHER_LON nicht gesetzt sind (Feature deaktiviert)', async () => {
     delete process.env.WEATHER_LAT
@@ -94,6 +102,60 @@ describe('checkWeatherDependentTasks', () => {
 
     const log = await prisma.taskLog.findFirst({ where: { taskId: task.id, status: 'system-completed' } })
     expect(log).toBeNull()
+  })
+
+  it('nimmt die Schwelle aus der Verwaltung statt aus der ENV-Variable: niedriger gesetzt, entfällt die Aufgabe früher', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-19T10:00:00Z'))
+    mockOpenMeteo({ '2026-07-19T06:00': 3 }) // 3mm: unter den 5mm der ENV, über den 2mm der Verwaltung
+    await prisma.appSettings.create({ data: { id: 'singleton', weatherRainThresholdMM: 2 } })
+    const task = await createTask()
+
+    await checkWeatherDependentTasks()
+
+    const log = await prisma.taskLog.findFirst({ where: { taskId: task.id, status: 'system-completed' } })
+    expect(log).toBeTruthy()
+  })
+
+  it('nimmt die Schwelle aus der Verwaltung statt aus der ENV-Variable: höher gesetzt, bleibt die Aufgabe offen', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-19T10:00:00Z'))
+    mockOpenMeteo({ '2026-07-19T06:00': 3, '2026-07-19T09:00': 4 }) // 7mm: über den 5mm der ENV, unter den 10mm der Verwaltung
+    await prisma.appSettings.create({ data: { id: 'singleton', weatherRainThresholdMM: 10 } })
+    const task = await createTask()
+
+    await checkWeatherDependentTasks()
+
+    const log = await prisma.taskLog.findFirst({ where: { taskId: task.id, status: 'system-completed' } })
+    expect(log).toBeNull()
+  })
+
+  it('markiert ab der Schwelle auch dann, wenn sie sich aus vielen kleinen Messwerten zusammensetzt', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-19T10:00:00Z'))
+    // Zehnmal 0,1 mm: ungerundet 0,9999999999999999 und damit unter der Schwelle 1.
+    mockOpenMeteo(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`2026-07-19T0${Math.floor(i / 4)}:${String((i % 4) * 15).padStart(2, '0')}`, 0.1])))
+    await prisma.appSettings.create({ data: { id: 'singleton', weatherRainThresholdMM: 1 } })
+    const task = await createTask()
+
+    await checkWeatherDependentTasks()
+
+    expect((await getWeatherStatus()).rainMM).toBe(1)
+    const log = await prisma.taskLog.findFirst({ where: { taskId: task.id, status: 'system-completed' } })
+    expect(log).toBeTruthy()
+  })
+
+  it('markiert genau ab der Schwelle (Regen gleich Schwelle zählt)', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-19T10:00:00Z'))
+    mockOpenMeteo({ '2026-07-19T06:00': 2.5 })
+    await prisma.appSettings.create({ data: { id: 'singleton', weatherRainThresholdMM: 2.5 } })
+    const task = await createTask()
+
+    await checkWeatherDependentTasks()
+
+    const log = await prisma.taskLog.findFirst({ where: { taskId: task.id, status: 'system-completed' } })
+    expect(log).toBeTruthy()
   })
 
   it('erstellt keinen doppelten Log-Eintrag bei wiederholtem Aufruf am selben Tag', async () => {
@@ -260,6 +322,31 @@ describe('getWeatherStatus', () => {
     const status = await getWeatherStatus()
     expect(status.rainMM).toBe(2)
     expect(status.checkedAt).toBeTruthy()
+  })
+
+  it('nimmt WEATHER_RAIN_THRESHOLD_MM, solange in der Verwaltung nichts gespeichert ist', async () => {
+    process.env.WEATHER_RAIN_THRESHOLD_MM = '7.5'
+    expect((await getWeatherStatus()).thresholdMM).toBe(7.5)
+  })
+
+  it('zieht den Wert aus der Verwaltung der ENV-Variable vor', async () => {
+    process.env.WEATHER_RAIN_THRESHOLD_MM = '7.5'
+    await setRainThresholdMM(3)
+    expect((await getWeatherStatus()).thresholdMM).toBe(3)
+  })
+
+  it.each([
+    ['60', 50],
+    ['0.2', 0.5],
+    ['2.25', 2.3],
+  ])('zieht die ENV-Angabe "%s" in die Grenzen der Verwaltung: %d mm', async (value, expected) => {
+    process.env.WEATHER_RAIN_THRESHOLD_MM = value
+    expect((await getWeatherStatus()).thresholdMM).toBe(expected)
+  })
+
+  it.each(['abc', '0', '-3'])('fällt bei unbrauchbarer ENV-Angabe "%s" auf 5mm zurück', async (value) => {
+    process.env.WEATHER_RAIN_THRESHOLD_MM = value
+    expect((await getWeatherStatus()).thresholdMM).toBe(5)
   })
 
   it('nutzt den Default-Schwellwert 5mm, wenn WEATHER_RAIN_THRESHOLD_MM nicht gesetzt ist', async () => {

@@ -440,6 +440,42 @@ describe('POST /api/auth/refresh', () => {
   })
 })
 
+// Grundlage dafür, dass die App ohne CSRF-Token auskommt: Das Cookie dient
+// nur der Sitzungserneuerung. Stichprobe über fünf Routen (lesend, schreibend,
+// Admin): Ein Browser, der das Cookie mitschickt, ist damit nicht angemeldet.
+// Dass jede Route ein Token verlangt, prüft die Rechte-Matrix.
+describe('Cookies werden nur an zwei Routen eingelesen', () => {
+  it('hängt cookie-parser nicht für die ganze App ein, sondern nur an /refresh und /logout', async () => {
+    const { default: authRoutes } = await import('../../src/routes/auth.js')
+    expect(createApp().router.stack.map(layer => layer.name)).not.toContain('cookieParser')
+    const paths = authRoutes.stack
+      .filter(layer => layer.route?.stack.some(handler => handler.name === 'cookieParser'))
+      .map(layer => layer.route.path)
+    expect(paths.sort()).toEqual(['/logout', '/refresh'])
+  })
+})
+
+describe('Sitzungs-Cookie allein meldet nicht an', () => {
+  it.each([
+    ['get', '/api/auth/me'],
+    ['post', '/api/auth/change-password'],
+    ['put', '/api/users/me'],
+    ['put', '/api/weather/threshold'],
+    ['delete', '/api/tasks/admin/irgendeine-id'],
+  ])('%s %s antwortet mit gültigem Cookie, aber ohne Token mit 401', async (method, path) => {
+    const agent = request.agent(app)
+    await createUser({ email: 'nurcookie@test.com', role: 'admin' })
+    const login = await agent.post('/api/auth/login').send({ email: 'nurcookie@test.com', password: 'Test1234!x' })
+    expect(login.status).toBe(200)
+
+    const res = await agent[method](path).send({ thresholdMM: 9, name: 'Neu', currentPassword: 'Test1234!x', newPassword: 'Anders1234!x' })
+
+    expect(res.status).toBe(401)
+    // Das Cookie ist danach weiter gültig: Es wurde nichts verändert.
+    expect((await agent.post('/api/auth/refresh')).status).toBe(200)
+  })
+})
+
 describe('POST /api/auth/logout', () => {
   it('löscht den Refresh-Token aus der Datenbank', async () => {
     const agent = request.agent(app)

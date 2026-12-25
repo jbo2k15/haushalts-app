@@ -19,3 +19,19 @@ export async function setRegistrationEnabled(enabled) {
   })
   return { registrationEnabled: enabled }
 }
+
+// Regenschwelle für wetterabhängige Aufgaben. null heißt: in der Verwaltung
+// wurde noch nichts gesetzt; den Rückfall auf ENV und Standard kennt
+// services/weather.js.
+export async function getStoredRainThresholdMM() {
+  const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' } })
+  return settings?.weatherRainThresholdMM ?? null
+}
+
+export async function setStoredRainThresholdMM(thresholdMM) {
+  await prisma.appSettings.upsert({
+    where: { id: 'singleton' },
+    update: { weatherRainThresholdMM: thresholdMM },
+    create: { id: 'singleton', weatherRainThresholdMM: thresholdMM },
+  })
+}
