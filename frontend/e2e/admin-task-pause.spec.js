@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, deleteTaskViaEdit } from './helpers.js'
 
 // The backend computes "today" in Europe/Berlin (see backend/src/lib/dates.js
 // dateStringInBerlin), not the test runner's local timezone or UTC - use the
@@ -23,8 +23,10 @@ test('admin can set an individual pause period on a task and clear it again', as
   await page.getByRole('button', { name: '+ Neue Aufgabe' }).click()
   await page.getByLabel('Titel').fill(title)
 
-  // Type defaults to "Täglich" (!= 'once'), so the pause-range fields are
-  // visible right away and are the only date inputs in this form.
+  // The pause range is one of the optional settings behind "Mehr Optionen".
+  // Type defaults to "Täglich" (!= 'once'), so once opened the two pause
+  // fields are the only date inputs in this form.
+  await page.locator('[data-testid="task-more-options-toggle"]').click()
   const newTaskForm = page.locator('form', { has: page.getByRole('button', { name: 'Aufgabe erstellen' }) })
   const pauseInputs = newTaskForm.locator('input[type="date"]')
   await expect(pauseInputs).toHaveCount(2)
@@ -46,7 +48,7 @@ test('admin can set an individual pause period on a task and clear it again', as
 
   // Clear the pause range again via the edit modal.
   await page.goto('/admin')
-  await row.getByRole('button', { name: 'Bearb.' }).click()
+  await row.locator('[data-testid="task-edit"]').click()
   const editModal = page.locator('form', { has: page.getByRole('button', { name: 'Speichern' }) })
   const editPauseInputs = editModal.locator('input[type="date"]')
   await expect(editPauseInputs).toHaveCount(2)
@@ -64,9 +66,7 @@ test('admin can set an individual pause period on a task and clear it again', as
   // Aufräumen - andere Tests (z.B. drag-drop-reorder) erwarten eine feste
   // Liste seed-basierter Aufgaben und laufen gegen dieselbe geteilte DB.
   await page.goto('/admin')
-  await row.getByRole('button', { name: 'Löschen' }).click()
-  await page.locator('[data-testid="confirm-dialog-confirm"]').click()
-  await expect(row).toHaveCount(0)
+  await deleteTaskViaEdit(page, row)
 
   expect(errors).toEqual([])
 })

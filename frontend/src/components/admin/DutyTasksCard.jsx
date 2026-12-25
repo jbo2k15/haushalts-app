@@ -71,7 +71,9 @@ function FeedRow({ status }) {
   )
 }
 
-export default function DutyTasksCard({ dutyTasks, onDelete }) {
+// embedded: in der Verwaltung steht der Titel schon in der aufklappbaren Zeile
+// darüber; dann ohne eigene Überschrift und auch ohne Dienste sichtbar.
+export default function DutyTasksCard({ dutyTasks, onDelete, embedded = false }) {
   const [status, setStatus] = useState(null)
   const [sending, setSending] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -108,16 +110,17 @@ export default function DutyTasksCard({ dutyTasks, onDelete }) {
     }
   }
 
-  if (dutyTasks.length === 0) return null
+  if (dutyTasks.length === 0 && !embedded) return null
   const byId = new Map((status?.tasks ?? []).map(t => [t.id, t]))
 
   return (
-    <Card className="overflow-hidden mb-3" data-testid="duty-tasks-card">
-      <div className="px-4 py-3 bg-surface-container-high border-b border-outline flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Dienstplan</h2>
+    <Card className={`overflow-hidden ${embedded ? '' : 'mb-3'}`} data-testid="duty-tasks-card">
+      <div className={`px-4 py-3 bg-surface-container-high border-b border-outline flex items-center ${embedded ? 'justify-end' : 'justify-between'}`}>
+        {!embedded && <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide">Dienstplan</h2>}
         <button onClick={load} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
       </div>
       {status?.configured && <FeedRow status={status} />}
+      {dutyTasks.length === 0 && <p className="text-sm text-ink-faint p-4 text-center">Keine Dienste vorgemerkt</p>}
       {dutyTasks.map(task => {
         const info = byId.get(task.id)
         const [tone, label] = BADGES[info?.state] ?? []
@@ -145,7 +148,7 @@ export default function DutyTasksCard({ dutyTasks, onDelete }) {
                 </Badge>
               )}
               {!task.isActive && (
-                <button onClick={() => onDelete(task.id)} className="min-h-11 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`Löschen ${task.title}`}>Löschen</button>
+                <button onClick={() => onDelete(task.id)} className="min-h-11 px-2 -mr-2 text-xs text-danger hover:underline shrink-0" aria-label={`${task.title} löschen`}>Löschen</button>
               )}
             </div>
             {problem && (

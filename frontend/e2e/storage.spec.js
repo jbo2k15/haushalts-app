@@ -69,10 +69,14 @@ test('Vorrat: Lagerort, Kategorie und Artikel anlegen, Menge ändern, Artikel l�
   await expect(row.getByTestId('item-quantity')).toHaveText('1')
   await page.unroute('**/api/storage/items/*/adjust')
 
-  // Komplett löschen (nicht nur Menge auf 0)
-  await row.getByRole('button', { name: 'E2E Tomaten löschen' }).click()
+  // Komplett löschen (nicht nur Menge auf 0): In der Zeile gibt es kein
+  // Löschen mehr, es liegt im Bearbeiten-Dialog.
+  await expect(row.getByRole('button', { name: /löschen/i })).toHaveCount(0)
+  await row.getByTestId('item-edit').click()
+  await page.getByTestId('item-delete').click()
   await page.locator('[data-testid="confirm-dialog-confirm"]').click()
   await expect(row).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   expect(errors).toEqual([])
 })

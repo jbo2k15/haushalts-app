@@ -5,7 +5,7 @@ import prisma from './prisma.js'
 
 // Selbst-Registrierung: standardmäßig AUS. Solange der Haushalt vollständig
 // ist, gibt es so keinen öffentlich erreichbaren Weg, Konten anzulegen. Ein
-// Admin schaltet sie in den Einstellungen (Nutzerverwaltung) vorübergehend ein.
+// Admin schaltet sie in der Verwaltung (Haushalt → Personen) vorübergehend ein.
 export async function isRegistrationEnabled() {
   const settings = await prisma.appSettings.findUnique({ where: { id: 'singleton' } })
   return settings?.registrationEnabled === true

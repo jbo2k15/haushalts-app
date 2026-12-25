@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, openAdminSection } from './helpers.js'
 
 // WEATHER_LAT/WEATHER_LON sind im E2E-Backend nicht gesetzt, daher zeigt die
 // Karte deterministisch den "nicht konfiguriert"-Zustand - das reicht, um die
@@ -8,9 +8,8 @@ import { attachErrorCollector, login } from './helpers.js'
 test('admin sees the weather status card in its "not configured" state', async ({ page }) => {
   const errors = attachErrorCollector(page)
   await login(page)
-  await page.goto('/admin')
+  await openAdminSection(page, 'anbindungen', 'wetter')
 
-  await expect(page.getByRole('heading', { name: 'Wetter-Status' })).toBeVisible()
   await expect(page.getByText('Nicht konfiguriert', { exact: false })).toBeVisible()
 
   expect(errors).toEqual([])

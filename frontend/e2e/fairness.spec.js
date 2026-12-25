@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { attachErrorCollector, login } from './helpers.js'
+import { attachErrorCollector, login, deleteTaskViaEdit, openAdminSection } from './helpers.js'
 
 // Fairness-Statistik. Die Rechnung selbst ist im Backend per Vitest getestet
 // (tests/domain/fairness.test.js); hier wird die Darstellung mit festen Daten
@@ -83,23 +83,21 @@ test('Admin stuft den Aufwand einer Aufgabe ein', async ({ page }) => {
   const row = page.locator('[data-testid="sortable-task"]', { hasText: title })
   await expect(row.locator('[data-testid="difficulty-badge"]')).toHaveText('Aufwändig')
 
-  await row.getByRole('button', { name: 'Bearb.' }).click()
+  await row.locator('[data-testid="task-edit"]').click()
   await expect(page.locator('[data-testid="difficulty-3"]')).toHaveAttribute('aria-pressed', 'true')
   await page.locator('[data-testid="difficulty-1"]').click()
   await page.getByRole('button', { name: 'Speichern' }).click()
   await expect(row.locator('[data-testid="difficulty-badge"]')).toHaveText('Leicht')
 
   // Aufraeumen - andere Specs erwarten die seed-basierte Aufgabenliste.
-  await row.getByRole('button', { name: 'Löschen' }).click()
-  await page.locator('[data-testid="confirm-dialog-confirm"]').click()
-  await expect(row).toHaveCount(0)
+  await deleteTaskViaEdit(page, row)
   expect(errors).toEqual([])
 })
 
 test('Admin gibt sich die Fairness-Statistik frei und trägt Urlaub nach', async ({ page }) => {
   const errors = attachErrorCollector(page)
   await login(page)
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'fairness')
 
   const me = page.locator('[data-testid="fairness-user"][data-user-name="E2E Test User"]')
   const toggle = me.locator('[data-testid="fairness-visibility"]')
@@ -117,7 +115,7 @@ test('Admin gibt sich die Fairness-Statistik frei und trägt Urlaub nach', async
   await expect(page.locator('[data-testid="fairness-card"]')).toBeVisible()
 
   // Aufraeumen: Urlaubszeit loeschen, Freigabe zuruecknehmen.
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'fairness')
   await me.locator('[data-testid="vacation-row"]').getByRole('button', { name: /löschen/ }).click()
   await page.locator('[data-testid="confirm-dialog-confirm"]').click()
   await expect(me.locator('[data-testid="vacation-row"]')).toHaveCount(0)
@@ -129,7 +127,7 @@ test('Admin gibt sich die Fairness-Statistik frei und trägt Urlaub nach', async
 test('Admin stellt Rangliste und Statistik auf gewichtete Zählung um', async ({ page }) => {
   const errors = attachErrorCollector(page)
   await login(page)
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'fairness')
 
   const weighted = page.locator('[data-testid="count-mode-weighted"]')
   const count = page.locator('[data-testid="count-mode-count"]')
@@ -141,7 +139,7 @@ test('Admin stellt Rangliste und Statistik auf gewichtete Zählung um', async ({
   await expect(page.locator('[data-testid="count-mode-note"]')).toContainText('Punkte nach Aufwand')
 
   // Aufraeumen: zurueck auf Anzahl, andere Specs erwarten das Standardverhalten.
-  await page.goto('/settings')
+  await openAdminSection(page, 'haushalt', 'fairness')
   await count.click()
   await expect(count).toHaveAttribute('aria-pressed', 'true')
   expect(errors).toEqual([])

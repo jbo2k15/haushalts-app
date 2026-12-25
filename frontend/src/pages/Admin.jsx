@@ -1,25 +1,57 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { api } from '../api/client.js'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js'
 import { useRestoreFocus } from '../hooks/useRestoreFocus.js'
 import { useDialog } from '../context/DialogContext.jsx'
 import TaskFormFields from '../components/admin/TaskFormFields.jsx'
 import TasksTab from '../components/admin/TasksTab.jsx'
+import HouseholdTab from '../components/admin/HouseholdTab.jsx'
+import IntegrationsTab from '../components/admin/IntegrationsTab.jsx'
 import Button from '../components/ui/Button.jsx'
+import Tabs from '../components/ui/Tabs.jsx'
 import { EMPTY_FORM } from '../components/admin/constants.js'
+import { DEFAULT_REMINDER_TIMES } from '../lib/reminderTimes.js'
 import RatingHint from '../components/fairness/RatingHint.jsx' // Fairness-Statistik
 
-// Verwaltung: seit dem IA-Umbau (siehe REDESIGN.md) ausschließlich
-// Aufgabenverwaltung. Die Nutzerverwaltung ist als admin-only Abschnitt in
-// die Einstellungen umgezogen (Settings.jsx).
+const TABS = [
+  { id: 'aufgaben', label: 'Aufgaben', hint: 'Aufgaben des Haushalts' },
+  { id: 'haushalt', label: 'Haushalt', hint: 'Personen, Erinnerungen und Fairness' },
+  { id: 'anbindungen', label: 'Anbindungen', hint: 'Wetter, Kalender, Display und Datei' },
+]
+
+// Als Funktion außerhalb der Komponente, damit die Lade-Funktionen nur vom
+// (stabilen) setStatus abhängen.
+const withStatus = (key, value) => current => ({ ...current, [key]: value })
+
+// Verwaltung: alles, was für den ganzen Haushalt gilt, in drei Reitern
+// (DESIGN.md, Bedienmuster 1). Der Reiter steht in der Adresse
+// (/admin?tab=haushalt), damit Zurück, Neuladen und Verweise aus den
+// Einstellungen an der richtigen Stelle landen.
 export default function Admin() {
   const dialog = useDialog()
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const tab = TABS.some(t => t.id === requestedTab) ? requestedTab : 'aufgaben'
   const [tasks, setTasks] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
   const [editId, setEditId] = useState(null)
   const [showForm, setShowForm] = useState(false)
+  // Je Reiter höchstens ein offener Abschnitt; so bleibt die Seite kurz.
+  const [openSection, setOpenSection] = useState(null)
+  const [users, setUsers] = useState([])
+  // Selbst-Registrierung (Standard: aus). null = Zustand noch nicht geladen.
+  const [registrationEnabled, setRegistrationEnabled] = useState(null)
+  const [reminderTimes, setReminderTimes] = useState(null)
+  const [globalPause, setGlobalPause] = useState(null)
+  // Je Quelle 'loading' | 'ok' | 'error'. Die zugeklappten Zeilen zeigen ihren
+  // Stand nur, wenn er wirklich geladen ist - ein fehlgeschlagener Abruf darf
+  // nicht wie "0 Personen" oder "Keine Pause aktiv" aussehen.
+  const [status, setStatus] = useState({ tasks: 'loading', users: 'loading', reminderTimes: 'loading', globalPause: 'loading' })
   const sensors = useSensors(
     useSensor(MouseSensor),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
@@ -27,6 +59,40 @@ export default function Admin() {
     // bewegen, Leertaste ablegen) — vorher nur Maus/Touch.
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
+
+  // Eine angefangene neue Aufgabe bleibt beim Reiterwechsel erhalten (form und
+  // showForm liegen hier), damit ein versehentlicher Wechsel nichts verwirft.
+  function selectTab(id) {
+    setOpenSection(null)
+    setSearchParams(id === 'aufgaben' ? {} : { tab: id }, { replace: true })
+  }
+
+  function toggleSection(id) {
+    setOpenSection(current => (current === id ? null : id))
+  }
+
+  async function loadUsers() {
+    try {
+      setUsers(await api.get('/users'))
+      setStatus(withStatus('users', 'ok'))
+    } catch {
+      setStatus(withStatus('users', 'error'))
+    }
+  }
+
+  function handleGlobalPause(pause, info) {
+    setGlobalPause(pause)
+    setStatus(withStatus('globalPause', info?.failed ? 'error' : 'ok'))
+  }
+
+  useEffect(() => {
+    loadUsers()
+    api.get('/auth/config').then(cfg => setRegistrationEnabled(cfg?.registrationEnabled === true)).catch(() => {})
+    api.get('/users/notifications')
+      .then(data => { setReminderTimes(data.global ?? DEFAULT_REMINDER_TIMES); setStatus(withStatus('reminderTimes', 'ok')) })
+      .catch(() => setStatus(withStatus('reminderTimes', 'error')))
+    api.get('/pauses/global').then(handleGlobalPause).catch(() => handleGlobalPause(null, { failed: true }))
+  }, [])
 
   function closeEditModal() {
     setEditId(null)
@@ -54,7 +120,10 @@ export default function Admin() {
     try {
       const data = await api.get('/tasks/admin')
       setTasks(data)
-    } catch {}
+      setStatus(withStatus('tasks', 'ok'))
+    } catch {
+      setStatus(withStatus('tasks', 'error'))
+    }
   }
 
   useEffect(() => { loadTasks() }, [])
@@ -134,14 +203,23 @@ export default function Admin() {
     setShowForm(false)
   }
 
+  // Gibt true zurück, wenn wirklich gelöscht wurde - der Bearbeiten-Dialog
+  // schließt nur dann.
   async function deleteTask(id) {
-    if (!(await dialog.confirm({ title: 'Aufgabe löschen?', message: 'Aufgabe wirklich löschen?', confirmLabel: 'Löschen', tone: 'danger' }))) return
+    const task = tasks.find(t => t.id === id)
+    if (!(await dialog.confirm({ title: 'Aufgabe löschen?', message: task ? `„${task.title}“ wird gelöscht. Das kann nicht rückgängig gemacht werden.` : 'Aufgabe wirklich löschen?', confirmLabel: 'Löschen', tone: 'danger' }))) return false
     try {
       await api.delete(`/tasks/admin/${id}`)
       loadTasks()
+      return true
     } catch (err) {
       dialog.alert(err.message)
+      return false
     }
+  }
+
+  async function deleteEditedTask() {
+    if (await deleteTask(editId)) closeEditModal()
   }
 
   async function handleDragEnd(event) {
@@ -175,8 +253,16 @@ export default function Admin() {
               <h2 id="edit-task-heading" className="text-sm font-semibold text-ink">Aufgabe bearbeiten</h2>
               <button type="button" onClick={closeEditModal} aria-label="Schließen" className="shrink-0 w-11 h-11 -my-2 -mr-2 flex items-center justify-center text-ink-faint hover:text-ink text-lg leading-none">✕</button>
             </div>
-            <TaskFormFields form={form} setForm={setForm} />
-            <Button type="submit" variant="primary" className="w-full">Speichern</Button>
+            <TaskFormFields form={form} setForm={setForm} optionsOpen />
+            <div className="flex gap-2 pt-1">
+              <Button type="button" variant="secondary" onClick={closeEditModal} className="flex-1 min-h-11">Abbrechen</Button>
+              <Button type="submit" variant="primary" className="flex-[2] min-h-11">Speichern</Button>
+            </div>
+            {/* Löschen liegt abgesetzt unter dem Speichern und fragt nach
+                (DESIGN.md, Bedienmuster 4). */}
+            <div className="border-t border-outline pt-3">
+              <Button type="button" variant="ghost" className="w-full min-h-11 text-danger" onClick={deleteEditedTask} data-testid="task-delete">Aufgabe löschen</Button>
+            </div>
           </form>
         </div>
       )}
@@ -186,27 +272,66 @@ export default function Admin() {
       <div className="max-w-lg mx-auto px-4 pb-24" inert={!!editId}>
         <header className="py-4">
           <h1 className="text-xl font-semibold text-ink">Verwaltung</h1>
-          <p className="text-xs text-ink-faint mt-0.5">Aufgaben des Haushalts</p>
+          <p className="text-xs text-ink-faint mt-0.5">{TABS.find(t => t.id === tab).hint}</p>
         </header>
 
         <main className="space-y-4">
-          <RatingHint />
-          <TasksTab
-            tasks={tasks}
-            wasteTasks={wasteTasks}
-            dutyTasks={dutyTasks}
-            sensors={sensors}
-            onDragEnd={handleDragEnd}
-            showForm={showForm}
-            onToggleForm={() => { setForm(EMPTY_FORM); setEditId(null); setShowForm(s => !s) }}
-            onExport={handleExport}
-            onImport={handleImport}
-            onSubmit={handleSubmit}
-            form={form}
-            setForm={setForm}
-            onEdit={startEdit}
-            onDelete={deleteTask}
-          />
+          <Tabs label="Bereiche der Verwaltung" tabs={TABS} active={tab} onChange={selectTab} idPrefix="admin-tab" />
+
+          <div role="tabpanel" id={`admin-tabpanel-${tab}`} aria-labelledby={`admin-tab-${tab}`} className="space-y-4">
+            {tab === 'aufgaben' && (
+              <>
+                <RatingHint />
+                <TasksTab
+                  tasks={tasks}
+                  sensors={sensors}
+                  onDragEnd={handleDragEnd}
+                  showForm={showForm}
+                  onOpenForm={() => { setForm(EMPTY_FORM); setEditId(null); setShowForm(true) }}
+                  onCloseForm={() => { setForm(EMPTY_FORM); setShowForm(false) }}
+                  onSubmit={handleSubmit}
+                  form={form}
+                  setForm={setForm}
+                  onEdit={startEdit}
+                  tasksStatus={status.tasks}
+                  globalPause={globalPause}
+                  globalPauseStatus={status.globalPause}
+                  onGlobalPauseChanged={handleGlobalPause}
+                  pauseOpen={openSection === 'global-pause'}
+                  onTogglePause={() => toggleSection('global-pause')}
+                />
+              </>
+            )}
+            {tab === 'haushalt' && (
+              <HouseholdTab
+                users={users}
+                usersStatus={status.users}
+                reminderTimesStatus={status.reminderTimes}
+                currentUserId={user?.id}
+                onUsersChanged={loadUsers}
+                registrationEnabled={registrationEnabled}
+                onRegistrationChanged={setRegistrationEnabled}
+                reminderTimes={reminderTimes}
+                onReminderTimesSaved={setReminderTimes}
+                openSection={openSection}
+                onToggleSection={toggleSection}
+              />
+            )}
+            {tab === 'anbindungen' && (
+              <IntegrationsTab
+                wasteTasks={wasteTasks}
+                dutyTasks={dutyTasks}
+                tasksStatus={status.tasks}
+                onDeleteTask={deleteTask}
+                onExport={handleExport}
+                onImport={handleImport}
+                users={users}
+                onUsersChanged={loadUsers}
+                openSection={openSection}
+                onToggleSection={toggleSection}
+              />
+            )}
+          </div>
         </main>
       </div>
     </div>

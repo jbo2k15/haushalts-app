@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { login } from './helpers.js'
+import { login, expandAdminSection } from './helpers.js'
 
 // Automatisiertes Barrierefreiheits-Audit (Redesign Phase 4). Scannt die
 // zentralen Screens mit axe-core gegen die WCAG-2.0/2.1-A/AA-Regeln. Läuft im
@@ -89,10 +89,106 @@ test('Verwaltung ist frei von axe-Verstößen', async ({ page }) => {
   expect(await auditViolations(page)).toEqual([])
 
   // Auch das (per Default eingeklappte) Aufgabenformular scannen — dessen
-  // Felder sind sonst nicht abgedeckt.
-  await page.getByRole('button', { name: '+ Neue Aufgabe' }).click()
-  await expect(page.locator('#task-title')).toBeVisible()
+  // Felder sind sonst nicht abgedeckt. Der Fokus springt ins erste Feld.
+  const openForm = page.getByRole('button', { name: '+ Neue Aufgabe' })
+  await openForm.click()
+  await expect(page.locator('#task-title')).toBeFocused()
   expect(await auditViolations(page)).toEqual([])
+
+  // "Wie oft?" ist eine echte Auswahlgruppe: Pfeiltasten wechseln den Typ.
+  await page.getByRole('radio', { name: 'Täglich' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: 'Wöchentlich' })).toBeChecked()
+  // Zurück per Tipp auf die Beschriftung (der Radio-Knopf selbst ist nur für
+  // Tastatur und Screenreader da).
+  await page.locator('label', { hasText: 'Täglich' }).click()
+  await expect(page.getByRole('radio', { name: 'Täglich' })).toBeChecked()
+
+  // "Mehr Optionen" aufklappen: Die Felder dahinter gehören zum Audit.
+  const more = page.getByRole('button', { name: /^Mehr Optionen/ })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByLabel('Entfällt bei Regen')).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+
+  // Abbrechen schließt das Formular und gibt den Fokus an den Knopf zurück.
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.locator('#task-title')).toHaveCount(0)
+  await expect(openForm).toBeFocused()
+
+  // Aufklappbare Zeile "Alle Aufgaben pausieren".
+  await expandAdminSection(page, 'global-pause')
+  await expect(page.getByRole('button', { name: 'Pause starten' })).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+})
+
+test('Verwaltung: Aufgabe bearbeiten und Rückfrage beim Löschen, Fokus kehrt zurück', async ({ page }) => {
+  await login(page)
+  await page.locator('[data-testid="nav-admin"]').click()
+
+  // Ein Tipp (hier: Enter) auf die Zeile öffnet das Bearbeiten.
+  const row = page.locator('[data-testid="sortable-task"][data-task-title="E2E Test Task"]')
+  const editButton = row.getByTestId('task-edit')
+  await editButton.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Aufgabe bearbeiten' })
+  await expect(dialog).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+
+  // Löschen fragt nach. Escape schließt nur die Rückfrage, nicht auch den
+  // Dialog darunter, und der Fokus liegt wieder auf "Aufgabe löschen".
+  const deleteButton = dialog.getByRole('button', { name: 'Aufgabe löschen' })
+  await deleteButton.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('confirm-dialog-confirm')).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('confirm-dialog-confirm')).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await expect(deleteButton).toBeFocused()
+
+  // Das zweite Escape schließt den Dialog; der Fokus liegt wieder auf der Zeile.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(editButton).toBeFocused()
+  await expect(row).toBeVisible()
+})
+
+test('Verwaltung: Reiter per Tastatur, Haushalt und Anbindungen ohne Verstoß', async ({ page }) => {
+  await login(page)
+  await page.locator('[data-testid="nav-admin"]').click()
+
+  // Reiter nach WAI-ARIA: Pfeiltaste wechselt und nimmt den Fokus mit.
+  const tabs = page.getByRole('tablist', { name: 'Bereiche der Verwaltung' })
+  await tabs.getByRole('tab', { name: 'Aufgaben' }).focus()
+  await page.keyboard.press('ArrowRight')
+  const household = tabs.getByRole('tab', { name: 'Haushalt' })
+  await expect(household).toHaveAttribute('aria-selected', 'true')
+  await expect(household).toBeFocused()
+  await expect(page).toHaveURL(/\/admin\?tab=haushalt$/)
+  await expect(page.getByRole('tabpanel', { name: 'Haushalt' })).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+
+  // Jeden Abschnitt einmal öffnen; es ist immer höchstens einer offen.
+  for (const id of ['personen', 'erinnerungszeiten', 'fairness']) {
+    await expandAdminSection(page, id)
+    await expect(page.locator('[data-testid^="disclosure-"] > h2 > button[aria-expanded="true"]')).toHaveCount(1)
+    await expect(page.locator(`#${id}-panel`)).toBeVisible()
+    expect(await auditViolations(page)).toEqual([])
+  }
+
+  await page.keyboard.press('Escape') // kein Dialog offen: darf nichts tun
+  await household.focus()
+  await page.keyboard.press('End')
+  await expect(tabs.getByRole('tab', { name: 'Anbindungen' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/\/admin\?tab=anbindungen$/)
+  expect(await auditViolations(page)).toEqual([])
+  for (const id of ['wetter', 'abfallkalender', 'dienstplan', 'display', 'export']) {
+    await expandAdminSection(page, id)
+    await expect(page.locator(`#${id}-panel`)).toBeVisible()
+    expect(await auditViolations(page)).toEqual([])
+  }
 })
 
 test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
@@ -119,12 +215,19 @@ test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
   await expect(manageDialog.getByText('A11y-Testort')).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
 
-  await page.getByRole('button', { name: 'Bearb.' }).first().click()
+  // In der Zeile steht nur "Bearbeiten"; Löschen liegt im Bearbeiten.
+  await expect(manageDialog.getByRole('button', { name: /löschen/i })).toHaveCount(0)
+  await page.getByRole('button', { name: 'A11y-Testort bearbeiten' }).click()
   await expect(page.getByLabel('Name des Lagerorts')).toBeVisible()
+  await expect(manageDialog.getByRole('button', { name: 'A11y-Testort löschen' })).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
 
-  // Umbenennen-Formular wieder schließen (kein Cancel-Button, nur Submit).
-  await page.getByRole('button', { name: 'OK' }).click()
+  // Abbrechen verwirft die Eingabe und schließt das Formular.
+  await page.getByLabel('Name des Lagerorts').fill('A11y-Verworfen')
+  await manageDialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByLabel('Name des Lagerorts')).toHaveCount(0)
+  await expect(manageDialog.getByText('A11y-Testort')).toBeVisible()
+  await expect(manageDialog.getByText('A11y-Verworfen')).toHaveCount(0)
 
   // Modal schließen - der neu angelegte Ort ist automatisch aktiv, die
   // Kategorie-Verwaltung passiert auf der Hauptseite, nicht im Modal.
@@ -136,10 +239,22 @@ test('Vorrat ist frei von axe-Verstößen', async ({ page }) => {
   await expect(page.getByText('A11y-Testkategorie')).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
 
+  // Kategorie bearbeiten: Löschen liegt nur hier, abgesetzt von "OK";
+  // Abbrechen verwirft die Eingabe.
+  await expect(page.getByRole('button', { name: 'A11y-Testkategorie löschen' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'A11y-Testkategorie bearbeiten' }).click()
+  await expect(page.getByRole('button', { name: 'A11y-Testkategorie löschen' })).toBeVisible()
+  expect(await auditViolations(page)).toEqual([])
+  await page.getByLabel('Name der Kategorie').fill('A11y-Verworfen')
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(page.getByLabel('Name der Kategorie')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'A11y-Testkategorie' })).toBeVisible()
+
   // Aufräumen: sonst bleibt der Testort für nachfolgende Storage-Tests im
   // selben Testlauf bestehen und macht z. B. "+ Kategorie" mehrdeutig.
   await page.getByRole('button', { name: 'Orte verwalten' }).click()
-  await manageDialog.getByRole('button', { name: 'Löschen' }).click()
+  await manageDialog.getByRole('button', { name: 'A11y-Testort bearbeiten' }).click()
+  await manageDialog.getByRole('button', { name: 'A11y-Testort löschen' }).click()
   await page.getByTestId('confirm-dialog-confirm').click()
   await expect(page.getByText('A11y-Testort')).toHaveCount(0)
 })
@@ -186,19 +301,28 @@ test('Vorrat mit Artikeln: Einkaufsliste und Dialog ohne Verstoß, Fokus kehrt z
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(nameButton).toBeFocused()
 
-  // Dasselbe für die Rückfrage beim Löschen: Abbrechen gibt den Fokus zurück.
-  const deleteButton = itemRow.getByRole('button', { name: 'A11y-Artikel löschen' })
+  // Löschen liegt im Dialog, nicht in der Zeile. Die Rückfrage liegt über dem
+  // Dialog: Escape schließt nur sie, und der Fokus liegt wieder auf dem Knopf.
+  await expect(itemRow.getByRole('button', { name: /löschen/i })).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  const itemDialog = page.getByRole('dialog', { name: 'Artikel bearbeiten' })
+  const deleteButton = itemDialog.getByRole('button', { name: 'Artikel löschen' })
   await deleteButton.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('confirm-dialog-confirm')).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('confirm-dialog-confirm')).toHaveCount(0)
+  await expect(itemDialog).toBeVisible()
   await expect(deleteButton).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(itemDialog).toHaveCount(0)
+  await expect(nameButton).toBeFocused()
 
   // Aufräumen, damit die Storage-Tests danach ihren gewohnten Zustand finden.
   await page.getByRole('button', { name: 'Orte verwalten' }).click()
-  await manageDialog.getByRole('button', { name: 'Löschen' }).click()
+  await manageDialog.getByRole('button', { name: 'A11y-Vorratsort bearbeiten' }).click()
+  await manageDialog.getByRole('button', { name: 'A11y-Vorratsort löschen' }).click()
   await page.getByTestId('confirm-dialog-confirm').click()
   await expect(page.getByText('A11y-Vorratsort')).toHaveCount(0)
 })
@@ -225,6 +349,30 @@ test.describe('dunkles Design', () => {
       expect(await auditViolations(page)).toEqual([])
     })
   }
+
+  // Die Reiter Haushalt und Anbindungen mit je einem offenen Abschnitt und das
+  // Aufgabenformular mit offenen Optionen: neue Flächen, andere Kontraste.
+  test('Verwaltung: Formular, Haushalt und Anbindungen sind im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+    await login(page)
+    await page.goto('/admin')
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await page.getByRole('button', { name: '+ Neue Aufgabe' }).click()
+    await page.getByRole('button', { name: /^Mehr Optionen/ }).click()
+    await expect(page.getByLabel('Entfällt bei Regen')).toBeVisible()
+    expect(await auditViolations(page)).toEqual([])
+
+    await page.getByRole('tab', { name: 'Haushalt' }).click()
+    await expandAdminSection(page, 'personen')
+    expect(await auditViolations(page)).toEqual([])
+    await expandAdminSection(page, 'erinnerungszeiten')
+    expect(await auditViolations(page)).toEqual([])
+
+    await page.getByRole('tab', { name: 'Anbindungen' }).click()
+    await expandAdminSection(page, 'abfallkalender')
+    expect(await auditViolations(page)).toEqual([])
+    await expandAdminSection(page, 'export')
+    expect(await auditViolations(page)).toEqual([])
+  })
 
   // Die Links im Fließtext ("Noch kein Account? Registrieren") waren im
   // dunklen Design nur an der Farbe zu erkennen; deshalb sind sie unterstrichen.

@@ -10,7 +10,9 @@ function formatCheckedAt(str) {
 // - Regenmenge seit Mitternacht, konfigurierte Schwelle, Zeitpunkt der letzten
 // erfolgreichen Messung. Rein informativ, keine Einstellungen hier (die
 // Schwelle wird bewusst nur per ENV konfiguriert, siehe TODO.md).
-export default function WeatherStatusCard() {
+// embedded: in der Verwaltung steht der Titel schon in der aufklappbaren Zeile
+// darüber; dann ohne eigene Überschrift.
+export default function WeatherStatusCard({ embedded = false }) {
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(true)
 
@@ -22,9 +24,9 @@ export default function WeatherStatusCard() {
   useEffect(() => { load() }, [])
 
   return (
-    <Card className="overflow-hidden mb-3">
-      <div className="px-4 py-3 bg-surface-container-high border-b border-outline flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">☔ </span>Wetter-Status</h2>
+    <Card className={`overflow-hidden ${embedded ? '' : 'mb-3'}`}>
+      <div className={`px-4 py-3 bg-surface-container-high border-b border-outline flex items-center ${embedded ? 'justify-end' : 'justify-between'}`}>
+        {!embedded && <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">☔ </span>Wetter-Status</h2>}
         <button onClick={load} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
       </div>
       <div className="p-4 space-y-2">

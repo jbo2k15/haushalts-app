@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
@@ -9,12 +9,8 @@ import { HIDE_EXIT_CONFIRM_KEY } from '../components/ExitConfirmModal.jsx'
 import Card from '../components/ui/Card.jsx'
 import Switch from '../components/ui/Switch.jsx'
 import Button from '../components/ui/Button.jsx'
-import UsersTab from '../components/admin/UsersTab.jsx'
-import FairnessAdminSection from '../components/fairness/FairnessAdminSection.jsx' // Fairness-Statistik
-import DisplayAdminSection from '../components/display/DisplayAdminSection.jsx' // Familien-Display
-import { useDialog } from '../context/DialogContext.jsx'
-
-const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
+import { ChevronRight } from 'lucide-react'
+import { describeReminderTimes, DEFAULT_REMINDER_TIMES } from '../lib/reminderTimes.js'
 
 const THEME_OPTIONS = [
   { value: 'system', label: 'System', icon: '💻' },
@@ -22,35 +18,31 @@ const THEME_OPTIONS = [
   { value: 'dark',   label: 'Dunkel', icon: '🌙' },
 ]
 
+// Einstellungen: nur, was für die angemeldete Person und ihr Gerät gilt.
+// Alles Haushaltsweite (Personen, Erinnerungszeiten, Fairness, Display) steht
+// in der Verwaltung (DESIGN.md, Bedienmuster 1).
 export default function Settings() {
   const { user, setUser, logout } = useAuth()
-  const dialog = useDialog()
   const { theme, setTheme } = useTheme()
   const { zoom, increaseZoom, decreaseZoom, resetZoom } = useZoom()
-  const navigate = useNavigate()
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushSupported, setPushSupported] = useState(false)
-  const [settings, setSettings] = useState({ dailyTime: '21:00', weeklyDay: 6, weeklyTime: '09:00', monthlyDay: 1, monthlyTime: '09:00' })
-  const [saved, setSaved] = useState(false)
+  // Erinnerungszeiten des Haushalts; hier nur zur Anzeige.
+  const [reminderTimes, setReminderTimes] = useState(null)
   const [name, setName] = useState(user?.name || '')
   const [nameSaved, setNameSaved] = useState(false)
   const [nameError, setNameError] = useState('')
   const [vacationMode, setVacationMode] = useState(user?.vacationMode || false)
   const [weatherNotify, setWeatherNotify] = useState(user?.notifyOnWeatherSkip ?? true)
   const [exitConfirmEnabled, setExitConfirmEnabled] = useState(() => localStorage.getItem(HIDE_EXIT_CONFIRM_KEY) !== 'true')
-  const [users, setUsers] = useState([])
-  // Selbst-Registrierung (Standard: aus). null = Zustand noch nicht geladen.
-  const [registrationEnabled, setRegistrationEnabled] = useState(null)
 
   useEffect(() => {
     setPushSupported('serviceWorker' in navigator && 'PushManager' in window)
-    // Verschickt wird ausschliesslich nach den globalen (vom Admin festgelegten)
-    // Zeiten - deshalb immer diese anzeigen, nicht etwaige alte persoenliche
-    // Werte, die nie eine Wirkung hatten.
+    // Verschickt wird ausschließlich nach den Zeiten des Haushalts (in der
+    // Verwaltung festgelegt) - deshalb diese anzeigen, nicht etwaige alte
+    // persönliche Werte, die nie eine Wirkung hatten.
     api.get('/users/notifications').then(data => {
-      if (data.global) {
-        setSettings(data.global)
-      }
+      setReminderTimes(data.global ?? DEFAULT_REMINDER_TIMES)
     }).catch(() => {})
 
     if ('serviceWorker' in navigator) {
@@ -69,73 +61,6 @@ export default function Settings() {
       })
     }
   }, [])
-
-  // Nutzerverwaltung ist seit dem IA-Umbau (siehe REDESIGN.md) hier statt in
-  // der Verwaltung angesiedelt - nur für Admins geladen und angezeigt.
-  useEffect(() => {
-    if (user?.role !== 'admin') return
-    loadUsers()
-    api.get('/auth/config')
-      .then(cfg => setRegistrationEnabled(cfg?.registrationEnabled === true))
-      .catch(() => {})
-  }, [user?.role])
-
-  async function loadUsers() {
-    try { setUsers(await api.get('/users')) } catch {}
-  }
-
-  // Einschalten öffnet einen öffentlich erreichbaren Weg, Konten anzulegen -
-  // deshalb mit Rückfrage. Ausschalten geht ohne.
-  async function toggleRegistration() {
-    const next = !registrationEnabled
-    if (next && !(await dialog.confirm({
-      title: 'Registrierung einschalten?',
-      message: 'Solange der Schalter an ist, kann sich jeder mit der Adresse der App ein Konto anlegen. Neue Konten bleiben gesperrt, bis du sie freischaltest. Schalte die Registrierung danach wieder aus.',
-      confirmLabel: 'Einschalten',
-    }))) return
-    try {
-      const result = await api.put('/users/registration', { enabled: next })
-      setRegistrationEnabled(result.registrationEnabled === true)
-    } catch (err) {
-      dialog.alert(err.message)
-    }
-  }
-
-  async function toggleUser(id) {
-    const userRecord = users.find(u => u.id === id)
-    if (userRecord?.approved) {
-      if (!(await dialog.confirm({ title: 'Nutzer sperren?', message: `"${userRecord.name}" verliert sofort den Zugriff.`, confirmLabel: 'Sperren', tone: 'danger' }))) return
-    }
-    try {
-      await api.post(`/users/${id}/approve`)
-      loadUsers()
-    } catch (err) {
-      dialog.alert(err.message)
-    }
-  }
-
-  async function deleteUser(id) {
-    const userRecord = users.find(u => u.id === id)
-    if (!(await dialog.confirm({ title: 'Nutzer löschen?', message: `"${userRecord.name}"${userRecord.kind === 'profile' ? '' : ` (${userRecord.email})`} wird dauerhaft gelöscht. Das kann nicht rückgängig gemacht werden.`, confirmLabel: 'Löschen', tone: 'danger' }))) return
-    try {
-      await api.delete(`/users/${id}`)
-      loadUsers()
-    } catch (err) {
-      dialog.alert(err.message)
-    }
-  }
-
-  async function toggleRole(id) {
-    const userRecord = users.find(u => u.id === id)
-    const action = userRecord?.role === 'admin' ? 'zum normalen Nutzer machen' : 'zum Admin machen'
-    if (!(await dialog.confirm({ title: 'Rolle ändern?', message: `"${userRecord.name}" wirklich ${action}?`, confirmLabel: 'Ändern' }))) return
-    try {
-      await api.post(`/users/${id}/role`)
-      loadUsers()
-    } catch (err) {
-      dialog.alert(err.message)
-    }
-  }
 
   async function togglePush() {
     const reg = await navigator.serviceWorker.ready
@@ -197,14 +122,6 @@ export default function Settings() {
     } catch (err) {
       setNameError(err.message)
     }
-  }
-
-  async function saveSettings() {
-    try {
-      await api.put('/users/notifications/global', settings)
-      setSaved(true)
-      setTimeout(() => navigate('/'), 1000)
-    } catch {}
   }
 
   const isAdmin = user?.role === 'admin'
@@ -319,6 +236,11 @@ export default function Settings() {
                 data-weather-notify-enabled={weatherNotify}
               />
             </div>
+            {reminderTimes && (
+              <p className="border-t border-outline pt-3 text-xs text-ink-muted" data-testid="reminder-times-readonly-hint">
+                Erinnert wird {describeReminderTimes(reminderTimes)}. Die Zeiten gelten für den ganzen Haushalt{isAdmin ? ' und stehen in der Verwaltung.' : '; ein Admin legt sie fest.'}
+              </p>
+            )}
           </Card>
 
           {/* Urlaub */}
@@ -355,120 +277,21 @@ export default function Settings() {
             </div>
           </Card>
 
-          {/* Erinnerungszeiten */}
-          <Card className="p-4 space-y-4">
-            <h2 className="font-medium text-ink">Erinnerungszeiten <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>
-            {!isAdmin && (
-              <p className="text-sm text-ink-muted" data-testid="reminder-times-readonly-hint">
-                Die Erinnerungszeiten legt ein Admin für den ganzen Haushalt fest.
-              </p>
-            )}
-            <div>
-              <label htmlFor="settings-daily-time" className="block text-sm text-ink-muted mb-1">Tägliche Erinnerung um</label>
-              <input
-                id="settings-daily-time"
-                type="time"
-                data-testid="daily-time"
-                  disabled={!isAdmin}
-                className={inputCls}
-                value={settings.dailyTime}
-                onChange={e => setSettings(s => ({ ...s, dailyTime: e.target.value }))}
-              />
-            </div>
-            <div>
-              <span className="block text-sm text-ink-muted mb-1">Wöchentliche Erinnerung am</span>
-              <div className="flex gap-2">
-                <select
-                  data-testid="weekly-day"
-                  disabled={!isAdmin}
-                  aria-label="Wöchentliche Erinnerung: Wochentag"
-                  className={inputCls}
-                  value={settings.weeklyDay}
-                  onChange={e => setSettings(s => ({ ...s, weeklyDay: Number(e.target.value) }))}
-                >
-                  {WEEKDAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}
-                </select>
-                <input
-                  type="time"
-                  data-testid="weekly-time"
-                  disabled={!isAdmin}
-                  aria-label="Wöchentliche Erinnerung: Uhrzeit"
-                  className={inputCls}
-                  value={settings.weeklyTime}
-                  onChange={e => setSettings(s => ({ ...s, weeklyTime: e.target.value }))}
-                />
-              </div>
-            </div>
-            <div>
-              <span className="block text-sm text-ink-muted mb-1">Monatliche Erinnerung am</span>
-              <div className="flex gap-2">
-                <select
-                  data-testid="monthly-day"
-                  disabled={!isAdmin}
-                  aria-label="Monatliche Erinnerung: Tag im Monat"
-                  className={inputCls}
-                  value={settings.monthlyDay}
-                  onChange={e => setSettings(s => ({ ...s, monthlyDay: Number(e.target.value) }))}
-                >
-                  {Array.from({ length: 28 }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}.</option>)}
-                </select>
-                <input
-                  type="time"
-                  data-testid="monthly-time"
-                  disabled={!isAdmin}
-                  aria-label="Monatliche Erinnerung: Uhrzeit"
-                  className={inputCls}
-                  value={settings.monthlyTime}
-                  onChange={e => setSettings(s => ({ ...s, monthlyTime: e.target.value }))}
-                />
-              </div>
-            </div>
-            {isAdmin && (
-              <Button variant="primary" onClick={saveSettings} data-testid="save-notification-settings">
-                {saved ? 'Gespeichert ✓' : 'Speichern'}
-              </Button>
-            )}
-          </Card>
-
-          {/* Nutzerverwaltung - seit dem IA-Umbau hier statt in der Verwaltung
-              (siehe REDESIGN.md); nur für Admins sichtbar. */}
-          {user?.role === 'admin' && (
-            <section className="space-y-2">
-              <h2 className="font-medium text-ink">Nutzerverwaltung <span className="text-xs text-ink-faint font-normal">(gilt für alle)</span></h2>
-              {registrationEnabled !== null && (
-                <Card className="p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="pr-3">
-                      <span className="text-sm text-ink-muted">Registrierung erlauben</span>
-                      <p className="text-xs text-ink-faint mt-0.5">
-                        {registrationEnabled
-                          ? 'An: Auf der Anmeldeseite kann sich jeder ein Konto anlegen. Neue Konten musst du freischalten. Danach wieder ausschalten.'
-                          : 'Aus: Es können keine neuen Konten angelegt werden. Nur einschalten, um ein neues Mitglied aufzunehmen.'}
-                      </p>
-                    </div>
-                    <Switch
-                      checked={registrationEnabled}
-                      onChange={toggleRegistration}
-                      aria-label="Registrierung erlauben"
-                      data-testid="registration-toggle"
-                      data-registration-enabled={registrationEnabled}
-                    />
-                  </div>
-                </Card>
-              )}
-              <UsersTab
-                users={users}
-                currentUserId={user?.id}
-                onToggleRole={toggleRole}
-                onToggleApprove={toggleUser}
-                onDeleteUser={deleteUser}
-              />
-            </section>
+          {/* Haushaltsweites liegt in der Verwaltung; Admins finden von hier
+              aus dorthin, weil es früher auf dieser Seite stand. */}
+          {isAdmin && (
+            <Link
+              to="/admin?tab=haushalt"
+              data-testid="household-link"
+              className="flex items-center gap-3 min-h-16 px-4 py-3 rounded-card border border-outline bg-surface-container hover:bg-surface-container-high"
+            >
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-medium text-ink">Haushalt verwalten</span>
+                <span className="block text-xs text-ink-muted mt-0.5">Personen, Erinnerungszeiten, Fairness und Display stehen jetzt unter Verwaltung.</span>
+              </span>
+              <ChevronRight aria-hidden="true" size={20} className="shrink-0 text-ink-muted" />
+            </Link>
           )}
-
-          {user?.role === 'admin' && <FairnessAdminSection currentUserId={user?.id} />}
-
-          {user?.role === 'admin' && <DisplayAdminSection users={users} onChanged={loadUsers} />}
 
           <Card className="p-4">
             <Button variant="secondary" onClick={logout} className="w-full" data-testid="logout">Abmelden</Button>
