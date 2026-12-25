@@ -154,6 +154,8 @@ Beim allerersten Lauf lädt Playwright einmalig Chromium herunter (~115 MB) — 
 cd backend
 npm install
 npm test
+npm run test:coverage   # wie in der CI: mit Abdeckung und Untergrenzen (vitest.config.js)
+npm run lint            # ESLint, ebenso in frontend/
 ```
 
 **Frontend E2E** (Playwright, prüft u.a. dass Task-Toggles den echten Server-Zustand widerspiegeln und nicht durch den Service-Worker-Cache verfälscht werden):

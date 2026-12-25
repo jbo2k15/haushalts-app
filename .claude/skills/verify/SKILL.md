@@ -22,6 +22,7 @@ Daraus ergibt sich der Umfang:
 |---|---|
 | nur Doku (`*.md`) | Schritt 5 und 6 |
 | `backend/` | Schritt 2, 5, 6 |
+| `.github/workflows/` | Schritt 5, 6, 7; den Lauf der CI am Pull Request abwarten, lokal lässt sich ein Workflow nicht prüfen |
 | `frontend/` | Schritt 3, 4, 5, 6 |
 | Routen, Anmeldung, Rechte, Schema, Abhängigkeiten | alle Schritte |
 
@@ -30,15 +31,17 @@ Im Zweifel alle Schritte.
 ## 2. Backend-Tests
 
 ```bash
-cd backend && npm test
+cd backend && npm run lint && npm run test:coverage
 ```
+
+`test:coverage` ist der Lauf der CI: Er bricht ab, wenn die Abdeckung unter die Untergrenzen in `vitest.config.js` fällt.
 
 **Wenn `prisma db push` scheitert** (Cloud-Sitzung: die Prisma-Engine lässt sich nicht laden, Fehler beim Zugriff auf `binaries.prisma.sh`), die Datenbank aus den Migrationen bauen:
 
 ```bash
 cd backend
 PRISMA_SCHEMA_ENGINE_BINARY=/bin/true CHECKPOINT_DISABLE=1 npx prisma generate   # einmal je Sitzung
-DB_FROM_MIGRATIONS=1 npm test
+DB_FROM_MIGRATIONS=1 npm run test:coverage
 ```
 
 Dieser Weg prüft zusätzlich, dass Schema und Migrationen zusammenpassen. Fehlt für eine Schemaänderung die Migration, fallen hier Tests um, die in der CI grün wären, und der Deploy würde scheitern.
@@ -71,7 +74,7 @@ Der Lauf enthält `e2e/a11y.spec.js` (axe-core, WCAG 2.1 AA). Bekannte Grenze: D
 ## 4. Build
 
 ```bash
-cd frontend && npm run build
+cd frontend && npm run lint && npm run build
 ```
 
 Neue Warnungen im Build lesen und entweder beheben oder benennen.
