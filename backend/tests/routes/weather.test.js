@@ -117,6 +117,25 @@ describe('PUT /api/weather/threshold', () => {
     expect(await prisma.appSettings.findUnique({ where: { id: 'singleton' } })).toBeNull()
   })
 
+  // Erst runden, dann prüfen: Was auf einen erlaubten Wert rundet, wird
+  // angenommen; gespeichert wird nie etwas außerhalb der Grenzen.
+  it.each([
+    [0.45, 0.5],
+    [50.04, 50],
+  ])('nimmt %d an und speichert %d', async (thresholdMM, stored) => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ thresholdMM: stored })
+  })
+
+  it.each([0.44, 50.06])('lehnt %d ab (rundet auf einen Wert außerhalb der Grenzen)', async (thresholdMM) => {
+    const admin = await createUser({ role: 'admin' })
+    const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })
+    expect(res.status).toBe(400)
+    expect(await prisma.appSettings.findUnique({ where: { id: 'singleton' } })).toBeNull()
+  })
+
   it.each([0.5, 50])('nimmt den Grenzwert %d an', async (thresholdMM) => {
     const admin = await createUser({ role: 'admin' })
     const res = await request(app).put('/api/weather/threshold').set(authHeader(admin.id)).send({ thresholdMM })

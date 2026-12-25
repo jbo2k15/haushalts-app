@@ -24,7 +24,16 @@ export function sumPrecipitationSoFar(times, precipitation, nowLocalIso) {
   for (let i = 0; i < times.length; i++) {
     if (times[i] <= nowLocalIso) sum += precipitation[i] || 0
   }
-  return sum
+  // Open-Meteo liefert Zehntelmillimeter. Beim Addieren als Kommazahlen
+  // entsteht aus zehnmal 0,1 der Wert 0,9999999999999999: Die Verwaltung
+  // zeigte dann "1,0 mm", die Schwelle 1 galt aber als nicht erreicht.
+  // Deshalb auf die Genauigkeit runden, in der gemessen, angezeigt und die
+  // Schwelle eingestellt wird.
+  return roundToTenth(sum)
+}
+
+function roundToTenth(value) {
+  return Math.round(value * 10) / 10
 }
 
 function nowLocalBerlinIso() {
@@ -53,11 +62,15 @@ export async function fetchRainSoFarTodayMM(lat, lon) {
 // Reihenfolge: Wert aus der Verwaltung, sonst WEATHER_RAIN_THRESHOLD_MM, sonst
 // der Standard. Die ENV-Variable bleibt damit der Startwert für Installationen,
 // die sie schon gesetzt haben, und wird erst durch das erste Speichern abgelöst.
+// Auch der Wert aus der ENV-Variable wird gerundet und in die Grenzen der
+// Verwaltung gezogen. Sonst stünde im Feld eine Zahl, die sich unverändert
+// nicht speichern lässt (60), oder eine andere als die, die gilt (2,25).
 async function currentThresholdMM() {
   const stored = await getStoredRainThresholdMM()
   if (stored != null) return stored
   const fromEnv = Number(process.env.WEATHER_RAIN_THRESHOLD_MM)
-  return fromEnv > 0 ? fromEnv : DEFAULT_RAIN_THRESHOLD_MM
+  if (!(fromEnv > 0)) return DEFAULT_RAIN_THRESHOLD_MM
+  return Math.min(MAX_RAIN_THRESHOLD_MM, Math.max(MIN_RAIN_THRESHOLD_MM, roundToTenth(fromEnv)))
 }
 
 // Speichert die Schwelle aus der Verwaltung. Verlangt eine echte Zahl (kein
@@ -68,7 +81,7 @@ export async function setRainThresholdMM(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw httpError(400, 'Bitte eine Zahl angeben.')
   }
-  const rounded = Math.round(value * 10) / 10
+  const rounded = roundToTenth(value)
   if (rounded < MIN_RAIN_THRESHOLD_MM || rounded > MAX_RAIN_THRESHOLD_MM) {
     throw httpError(400, 'Die Regenmenge muss zwischen 0,5 und 50 mm liegen.')
   }

@@ -33,49 +33,91 @@ function parseMM(text) {
 export default function WeatherStatusCard({ embedded = false }) {
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
+  // Zuletzt gespeicherter Wert, solange die Bestätigung zu sehen ist.
+  const [savedMM, setSavedMM] = useState(null)
   // "Aktualisieren" holt den Messwert neu und darf eine angefangene Eingabe
   // nicht überschreiben.
   const dirty = useRef(false)
+  // Was gerade im Feld steht, auch für Antworten, die später eintreffen.
+  const inputRef = useRef('')
+  const saving = useRef(false)
+  // Zählt Speichervorgänge. Eine Statusantwort, die vor oder während eines
+  // Speicherns angefragt wurde, kennt die neue Schwelle womöglich noch nicht.
+  const saveCount = useRef(0)
+  const savedTimer = useRef(null)
 
-  function load() {
+  function changeInput(text) {
+    inputRef.current = text
+    setInput(text)
+  }
+
+  // "Aktualisieren" zählt hoch und löst damit denselben Abruf aus wie das
+  // erste Anzeigen.
+  const [reloads, setReloads] = useState(0)
+
+  useEffect(() => {
+    const requestedAt = saveCount.current
     setLoading(true)
     api.get('/weather/status')
       .then(next => {
+        setLoadFailed(false)
+        if (saveCount.current !== requestedAt) {
+          // Überholt: Messwert übernehmen, Schwelle und Feld so lassen.
+          setStatus(current => ({ ...next, thresholdMM: current?.thresholdMM ?? next.thresholdMM }))
+          return
+        }
         setStatus(next)
-        if (!dirty.current && next?.thresholdMM != null) setInput(formatMM(next.thresholdMM))
+        if (!dirty.current && next?.thresholdMM != null) {
+          const text = formatMM(next.thresholdMM)
+          inputRef.current = text
+          setInput(text)
+        }
       })
-      .catch(() => setStatus(null))
+      // Der letzte Stand bleibt stehen; ein Abruffehler ist nicht dasselbe
+      // wie "kein Standort hinterlegt".
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false))
-  }
+  }, [reloads])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => () => clearTimeout(savedTimer.current), [])
 
   const min = status?.minThresholdMM ?? 0.5
   const max = status?.maxThresholdMM ?? 50
 
   async function save(e) {
     e.preventDefault()
+    // Doppeltes Absenden hier abfangen statt den Knopf zu sperren: Ein
+    // gesperrter Knopf verliert den Tastaturfokus.
+    if (saving.current) return
     setError('')
-    setSaved(false)
-    const value = parseMM(input)
-    if (value == null) return setError('Bitte eine Zahl eingeben, zum Beispiel 5 oder 7,5.')
+    setSavedMM(null)
+    const submitted = inputRef.current
+    const parsed = parseMM(submitted)
+    if (parsed == null) return setError('Bitte eine Zahl eingeben, zum Beispiel 5 oder 7,5.')
+    // Wie der Server: erst auf eine Nachkommastelle runden, dann prüfen.
+    const value = Math.round(parsed * 10) / 10
     if (value < min || value > max) return setError(`Die Regenmenge muss zwischen ${formatMM(min)} und ${formatMM(max)} mm liegen.`)
-    setSaving(true)
+    saving.current = true
+    saveCount.current++
     try {
       const result = await api.put('/weather/threshold', { thresholdMM: value })
-      dirty.current = false
+      saveCount.current++
       setStatus(s => ({ ...s, thresholdMM: result.thresholdMM }))
-      setInput(formatMM(result.thresholdMM))
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      // Wer während des Speicherns weitergetippt hat, behält seine Eingabe.
+      if (inputRef.current === submitted) {
+        dirty.current = false
+        changeInput(formatMM(result.thresholdMM))
+      }
+      setSavedMM(result.thresholdMM)
+      clearTimeout(savedTimer.current)
+      savedTimer.current = setTimeout(() => setSavedMM(null), 2000)
     } catch (err) {
       setError(err.message)
     } finally {
-      setSaving(false)
+      saving.current = false
     }
   }
 
@@ -83,11 +125,16 @@ export default function WeatherStatusCard({ embedded = false }) {
     <Card className={`overflow-hidden ${embedded ? '' : 'mb-3'}`}>
       <div className={`px-4 py-3 bg-surface-container-high border-b border-outline flex items-center ${embedded ? 'justify-end' : 'justify-between'}`}>
         {!embedded && <h2 className="text-xs font-semibold text-ink-muted uppercase tracking-wide"><span aria-hidden="true">☔ </span>Wetter-Status</h2>}
-        <button onClick={load} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
+        <button onClick={() => setReloads(n => n + 1)} className="min-h-11 -my-3 -mr-2 px-2 text-xs text-primary hover:underline">Aktualisieren</button>
       </div>
       <div className="p-4 space-y-2">
         {loading && !status && <p className="text-sm text-ink-faint">Lädt…</p>}
-        {!loading && !status?.configured && (
+        {loadFailed && (
+          <p role="alert" className="text-sm text-danger" data-testid="weather-load-error">
+            Der Wetter-Stand konnte nicht geladen werden. {status ? 'Du siehst den letzten bekannten Stand.' : 'Bitte versuch es noch einmal.'}
+          </p>
+        )}
+        {!loading && status && !status.configured && (
           <p className="text-sm text-ink-faint">
             Nicht konfiguriert — <code className="text-xs">WEATHER_LAT</code>/<code className="text-xs">WEATHER_LON</code> in der Server-Konfiguration setzen, damit wetterabhängige Aufgaben automatisch erledigt werden.
           </p>
@@ -113,7 +160,7 @@ export default function WeatherStatusCard({ embedded = false }) {
                   data-testid="weather-threshold-input"
                   className={`${inputCls} w-20 min-h-11 text-right`}
                   value={input}
-                  onChange={e => { dirty.current = true; setSaved(false); setInput(e.target.value) }}
+                  onChange={e => { dirty.current = true; setSavedMM(null); setError(''); changeInput(e.target.value) }}
                   aria-invalid={error ? 'true' : undefined}
                   aria-describedby={`weather-threshold-unit weather-threshold-hint${error ? ' weather-threshold-error' : ''}`}
                 />
@@ -123,11 +170,11 @@ export default function WeatherStatusCard({ embedded = false }) {
                 Zwischen {formatMM(min)} und {formatMM(max)} mm. Gilt ab der nächsten Prüfung, die alle 15 Minuten läuft. Was heute schon entfallen ist, bleibt entfallen.
               </p>
               {error && <p id="weather-threshold-error" role="alert" className="text-sm text-danger" data-testid="weather-threshold-error">{error}</p>}
-              <Button type="submit" variant="primary" className="min-h-11" disabled={saving} data-testid="weather-threshold-save">
-                {saved ? 'Gespeichert ✓' : 'Speichern'}
+              <Button type="submit" variant="primary" className="min-h-11" data-testid="weather-threshold-save">
+                {savedMM != null ? 'Gespeichert ✓' : 'Speichern'}
               </Button>
               {/* Der Wechsel der Knopfbeschriftung wird nicht von jedem Screenreader vorgelesen. */}
-              <p role="status" className="sr-only">{saved ? `Gespeichert: Aufgaben entfallen ab ${input} mm Regen.` : ''}</p>
+              <p role="status" className="sr-only">{savedMM != null ? `Gespeichert: Aufgaben entfallen ab ${formatMM(savedMM)} mm Regen.` : ''}</p>
             </form>
           </>
         )}
