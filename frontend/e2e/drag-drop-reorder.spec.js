@@ -56,6 +56,10 @@ test('drag-and-drop reorder persists across reload', async ({ page }) => {
   expect(afterDrag[0]).toBe('E2E Sort Task B')
 
   // "Fertig" schaltet zurück: keine Griffe mehr, Zeilen wieder zum Antippen.
+  // dnd-kit schluckt den ersten Klick in den 50 ms nach dem Loslassen (damit
+  // das Ablegen nicht als Klick zählt); so schnell tippt kein Mensch, der
+  // Test aber schon - in der CI ging der Klick deshalb ins Leere.
+  await page.waitForTimeout(200)
   await page.locator('[data-testid="sort-done"]').click()
   await expect(page.locator('[data-testid="drag-handle"]')).toHaveCount(0)
   await expect(page.locator('[data-testid="task-edit"]')).toHaveCount(5)
