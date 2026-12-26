@@ -2,6 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import cookieParser from 'cookie-parser'
+import { requireOwnOrigin } from '../middleware/origin.js'
 import { randomUUID, createHash } from 'crypto'
 import prisma from '../lib/prisma.js'
 import { requireAuth } from '../middleware/auth.js'
@@ -31,9 +32,9 @@ const COOKIE_OPTS = {
 // Authorization-Kopf mitschickt, und das kennt eine andere Seite nicht.
 // Für die zwei Routen hier gilt: Von einer fremden Site schickt der Browser
 // das Cookie nicht mit (SameSite=Strict). Das schützt nicht vor einer anderen
-// Subdomain derselben Domain; die könnte ein Abmelden oder eine Erneuerung
-// auslösen, das neue Token aber nicht lesen (CORS gibt nur FRONTEND_URL frei).
-// Bewusst so belassen, siehe TODO.md.
+// Subdomain derselben Domain; dagegen steht requireOwnOrigin vor beiden Routen
+// (middleware/origin.js): Es lässt nur Anfragen durch, die laut Browser von
+// der App selbst kommen.
 const readCookies = cookieParser()
 
 function hashToken(token) {
@@ -190,7 +191,7 @@ router.post('/login', async (req, res) => {
   })
 })
 
-router.post('/refresh', readCookies, async (req, res) => {
+router.post('/refresh', requireOwnOrigin, readCookies, async (req, res) => {
   const token = req.cookies?.[COOKIE_NAME]
   if (!token) return res.status(401).json({ error: 'Kein Refresh-Token' })
 
@@ -215,7 +216,7 @@ router.post('/refresh', readCookies, async (req, res) => {
   })
 })
 
-router.post('/logout', readCookies, async (req, res) => {
+router.post('/logout', requireOwnOrigin, readCookies, async (req, res) => {
   const token = req.cookies?.[COOKIE_NAME]
   if (token) {
     await prisma.refreshToken.deleteMany({ where: { token: hashToken(token) } })
