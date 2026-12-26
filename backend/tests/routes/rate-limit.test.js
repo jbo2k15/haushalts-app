@@ -30,6 +30,27 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
     expect(lastStatus).toBe(429)
   })
 
+  it('blockiert /refresh nach 30 Anfragen aus der App selbst', async () => {
+    const limitedApp = createAppWithRateLimiting()
+    let lastStatus
+    for (let i = 0; i < 31; i++) {
+      lastStatus = (await request(limitedApp).post('/api/auth/refresh').set('Sec-Fetch-Site', 'same-origin')).status
+    }
+    expect(lastStatus).toBe(429)
+  })
+
+  // Sonst könnte eine beliebige Webseite den Browser eines Nutzers die Grenze
+  // aufbrauchen lassen, und die App zeigte bis zu 15 Minuten die Anmeldeseite.
+  it.each(['/api/auth/refresh', '/api/auth/logout'])('zählt abgelehnte Anfragen fremder Herkunft an %s nicht mit', async (path) => {
+    const limitedApp = createAppWithRateLimiting()
+    for (let i = 0; i < 40; i++) {
+      const res = await request(limitedApp).post(path).set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://fremd.example.org' })
+      expect(res.status).toBe(403)
+    }
+    const own = await request(limitedApp).post(path).set('Sec-Fetch-Site', 'same-origin')
+    expect(own.status).not.toBe(429)
+  })
+
   it('lässt Anfragen an andere Routen durch, solange deren eigenes Limit nicht erreicht ist', async () => {
     const limitedApp = createAppWithRateLimiting()
     const res = await request(limitedApp).get('/api/health')

@@ -17,13 +17,43 @@ const router = Router()
 const BCRYPT_ROUNDS = 12
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 
-const COOKIE_NAME = 'refresh_token'
-const COOKIE_OPTS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict',
-  maxAge: SEVEN_DAYS_MS,
-  path: '/api/auth',
+// Name und Geltungsbereich des Sitzungs-Cookies.
+//
+// In Produktion heißt es "__Host-refresh_token". Das Präfix ist eine Zusage
+// des Browsers: Er nimmt ein solches Cookie nur über https, ohne Domain-Angabe
+// und mit Path=/ an. Eine andere Subdomain derselben Domain kann der App damit
+// kein eigenes Cookie gleichen Namens unterschieben. Ohne das Präfix ging das:
+// Der Browser schickte dann beide, die Erneuerung scheiterte, bis das fremde
+// Cookie wieder weg war.
+// Preis: Path=/ statt /api/auth, das Cookie geht also bei jeder Anfrage an
+// die App mit. Gelesen wird es weiter nur an /refresh und /logout.
+//
+// Ohne https (Entwicklung, Tests) lehnen Browser das Präfix ab; dort bleibt es
+// beim alten Namen und Pfad.
+const LEGACY_COOKIE = { name: 'refresh_token', path: '/api/auth' }
+
+export function refreshCookie(isProduction = process.env.NODE_ENV === 'production') {
+  const base = { httpOnly: true, sameSite: 'strict' }
+  return isProduction
+    ? { name: '__Host-refresh_token', options: { ...base, secure: true, path: '/' } }
+    : { name: LEGACY_COOKIE.name, options: { ...base, secure: false, path: LEGACY_COOKIE.path } }
+}
+
+function setRefreshCookie(res, token) {
+  const { name, options } = refreshCookie()
+  res.cookie(name, token, { ...options, maxAge: SEVEN_DAYS_MS })
+}
+
+function readRefreshCookie(req) {
+  return req.cookies?.[refreshCookie().name]
+}
+
+// Räumt auch das Cookie unter dem alten Namen weg, das Browser aus der Zeit
+// vor der Umstellung noch bis zu sieben Tage mitschicken.
+function clearRefreshCookie(res) {
+  const { name, options } = refreshCookie()
+  res.clearCookie(name, options)
+  if (name !== LEGACY_COOKIE.name) res.clearCookie(LEGACY_COOKIE.name, { path: LEGACY_COOKIE.path })
 }
 
 // Das Sitzungs-Cookie lesen nur /refresh und /logout; alle anderen Routen der
@@ -69,7 +99,7 @@ async function issueRefreshToken(userId, res) {
   const token = randomUUID()
   const expiresAt = new Date(Date.now() + SEVEN_DAYS_MS)
   await prisma.refreshToken.create({ data: { userId, token: hashToken(token), expiresAt } })
-  res.cookie(COOKIE_NAME, token, COOKIE_OPTS)
+  setRefreshCookie(res, token)
 }
 
 // Öffentlich (ohne Login): die Anmeldeseite muss wissen, ob sie den
@@ -192,18 +222,23 @@ router.post('/login', async (req, res) => {
 })
 
 router.post('/refresh', requireOwnOrigin, readCookies, async (req, res) => {
-  const token = req.cookies?.[COOKIE_NAME]
-  if (!token) return res.status(401).json({ error: 'Kein Refresh-Token' })
+  const token = readRefreshCookie(req)
+  if (!token) {
+    // Nur ein Cookie unter dem alten Namen: stammt aus der Zeit vor der
+    // Umstellung (oder wurde untergeschoben) und gilt nicht mehr.
+    if (req.cookies?.[LEGACY_COOKIE.name]) clearRefreshCookie(res)
+    return res.status(401).json({ error: 'Kein Refresh-Token' })
+  }
 
   const stored = await prisma.refreshToken.findUnique({ where: { token: hashToken(token) } })
   if (!stored || new Date() > stored.expiresAt) {
-    res.clearCookie(COOKIE_NAME, { path: '/api/auth' })
+    clearRefreshCookie(res)
     return res.status(401).json({ error: 'Session abgelaufen' })
   }
 
   const user = await prisma.user.findUnique({ where: { id: stored.userId } })
   if (!user || !user.approved || isProfile(user)) {
-    res.clearCookie(COOKIE_NAME, { path: '/api/auth' })
+    clearRefreshCookie(res)
     return res.status(401).json({ error: 'Nicht autorisiert' })
   }
 
@@ -217,11 +252,11 @@ router.post('/refresh', requireOwnOrigin, readCookies, async (req, res) => {
 })
 
 router.post('/logout', requireOwnOrigin, readCookies, async (req, res) => {
-  const token = req.cookies?.[COOKIE_NAME]
+  const token = readRefreshCookie(req)
   if (token) {
     await prisma.refreshToken.deleteMany({ where: { token: hashToken(token) } })
   }
-  res.clearCookie(COOKIE_NAME, { path: '/api/auth' })
+  clearRefreshCookie(res)
   res.json({ message: 'Abgemeldet' })
 })
 
@@ -244,7 +279,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
   await prisma.user.update({ where: { id: req.user.id }, data: { passwordHash, mustChangePassword: false } })
   await prisma.refreshToken.deleteMany({ where: { userId: req.user.id } })
-  res.clearCookie(COOKIE_NAME, { path: '/api/auth' })
+  clearRefreshCookie(res)
 
   res.json({ message: 'Passwort geändert' })
 })
