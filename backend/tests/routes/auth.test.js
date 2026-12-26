@@ -7,6 +7,7 @@ import { createApp } from '../../src/app.js'
 import * as email from '../../src/services/email.js'
 import * as push from '../../src/services/push.js'
 import { setRegistrationEnabled } from '../../src/lib/appSettings.js'
+import * as authModule from '../../src/routes/auth.js'
 
 const app = createApp()
 
@@ -437,6 +438,76 @@ describe('POST /api/auth/refresh', () => {
     await prisma.user.update({ where: { id: user.id }, data: { approved: false } })
     const res = await request(app).post('/api/auth/refresh').set('Cookie', `refresh_token=${rawToken}`)
     expect(res.status).toBe(401)
+  })
+})
+
+// In Produktion trägt das Sitzungs-Cookie das Präfix "__Host-": Der Browser
+// nimmt es dann nur über https, ohne Domain und mit Path=/ an, und eine andere
+// Subdomain kann der App kein gleichnamiges Cookie unterschieben.
+describe('Sitzungs-Cookie in Produktion (__Host-)', () => {
+  const { refreshCookie } = authModule
+
+  async function inProduction(run) {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      return await run()
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  }
+
+  async function productionLogin(email) {
+    await createUser({ email })
+    const res = await inProduction(() => request(app).post('/api/auth/login').send({ email, password: 'Test1234!x' }))
+    expect(res.status).toBe(200)
+    const cookie = res.headers['set-cookie'].find(c => c.startsWith('__Host-refresh_token='))
+    return { cookie, value: cookie.split(';')[0].split('=')[1] }
+  }
+
+  it('beschreibt Name und Geltungsbereich je Umgebung', () => {
+    expect(refreshCookie(true)).toEqual({ name: '__Host-refresh_token', options: { httpOnly: true, sameSite: 'strict', secure: true, path: '/' } })
+    expect(refreshCookie(false)).toEqual({ name: 'refresh_token', options: { httpOnly: true, sameSite: 'strict', secure: false, path: '/api/auth' } })
+  })
+
+  it('setzt das Cookie mit Secure, HttpOnly, SameSite=Strict, Path=/ und ohne Domain', async () => {
+    const { cookie } = await productionLogin('hostcookie@test.com')
+    const parts = cookie.split(';').map(p => p.trim().toLowerCase())
+    expect(parts).toContain('path=/')
+    expect(parts).toContain('secure')
+    expect(parts).toContain('httponly')
+    expect(parts).toContain('samesite=strict')
+    expect(parts.some(p => p.startsWith('max-age=') || p.startsWith('expires='))).toBe(true)
+    expect(parts.some(p => p.startsWith('domain='))).toBe(false)
+  })
+
+  it('erneuert mit dem __Host--Cookie, auch wenn daneben ein untergeschobenes Cookie alten Namens steht', async () => {
+    const { value } = await productionLogin('hostcookie2@test.com')
+    const res = await inProduction(() => request(app).post('/api/auth/refresh')
+      .set('Cookie', `refresh_token=untergeschoben; __Host-refresh_token=${value}`))
+    expect(res.status).toBe(200)
+    expect(res.body.token).toEqual(expect.any(String))
+    expect(res.headers['set-cookie'].some(c => c.startsWith('__Host-refresh_token='))).toBe(true)
+  })
+
+  it('nimmt ein Cookie unter dem alten Namen nicht mehr an und räumt es weg', async () => {
+    const { value } = await productionLogin('hostcookie3@test.com')
+    const res = await inProduction(() => request(app).post('/api/auth/refresh').set('Cookie', `refresh_token=${value}`))
+    expect(res.status).toBe(401)
+    const cleared = res.headers['set-cookie'].map(c => c.toLowerCase())
+    expect(cleared.some(c => c.startsWith('refresh_token=;') && c.includes('path=/api/auth'))).toBe(true)
+    expect(cleared.some(c => c.startsWith('__host-refresh_token=;') && c.includes('path=/;') && c.includes('secure'))).toBe(true)
+    // Die Sitzung selbst wurde dabei nicht gelöscht.
+    expect(await prisma.refreshToken.count()).toBe(1)
+  })
+
+  it('meldet mit dem __Host--Cookie ab und löscht es mit denselben Angaben, mit denen es gesetzt wurde', async () => {
+    const { value } = await productionLogin('hostcookie4@test.com')
+    const res = await inProduction(() => request(app).post('/api/auth/logout').set('Cookie', `__Host-refresh_token=${value}`))
+    expect(res.status).toBe(200)
+    expect(await prisma.refreshToken.count()).toBe(0)
+    const cleared = res.headers['set-cookie'].map(c => c.toLowerCase())
+    expect(cleared.some(c => c.startsWith('__host-refresh_token=;') && c.includes('path=/;') && c.includes('secure'))).toBe(true)
   })
 })
 

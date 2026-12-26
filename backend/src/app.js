@@ -3,6 +3,7 @@ import cors from 'cors'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import authRoutes from './routes/auth.js'
+import { requireOwnOrigin } from './middleware/origin.js'
 import taskRoutes from './routes/tasks.js'
 import userRoutes from './routes/users.js'
 import releaseNotesRoutes from './routes/release-notes.js'
@@ -52,6 +53,14 @@ export function createApp() {
     if (req.body === undefined) req.body = {}
     next()
   })
+
+  // Vor den Anfragegrenzen: Was die Herkunftsprüfung ablehnt, soll nicht
+  // mitzählen. Sonst könnte eine beliebige Webseite den Browser eines Nutzers
+  // 30-mal /refresh aufrufen lassen; die Aufrufe würden abgelehnt, die Grenze
+  // wäre trotzdem erreicht, und die App zeigte bis zu 15 Minuten die
+  // Anmeldeseite. Die Prüfung steht zusätzlich an den Routen selbst
+  // (routes/auth.js), damit sie nicht von dieser Zeile abhängt.
+  app.use(['/api/auth/refresh', '/api/auth/logout'], requireOwnOrigin)
 
   // Rate limiting — disabled in tests to avoid interference
   if (process.env.NODE_ENV !== 'test') {
