@@ -18,8 +18,9 @@
 // sind sehr alte Browser, die bei Formularen keine der beiden schickten: Für
 // sie bleibt es beim Schutz durch SameSite allein.
 //
-// Was diese Prüfung nicht leistet, steht in TODO.md (Cookie unterschieben,
-// Anfragegrenze aufbrauchen).
+// Gegen ein untergeschobenes Cookie hilft diese Prüfung nicht; dafür trägt
+// das Cookie in Produktion das Präfix "__Host-" (routes/auth.js). Sie steht
+// außerdem vor den Anfragegrenzen (app.js), damit Abgelehntes nicht mitzählt.
 
 function originOf(url) {
   try {

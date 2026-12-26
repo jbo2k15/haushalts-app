@@ -224,8 +224,10 @@ router.post('/login', async (req, res) => {
 router.post('/refresh', requireOwnOrigin, readCookies, async (req, res) => {
   const token = readRefreshCookie(req)
   if (!token) {
-    // Nur ein Cookie unter dem alten Namen: stammt aus der Zeit vor der
-    // Umstellung (oder wurde untergeschoben) und gilt nicht mehr.
+    // Nur ein Cookie unter dem alten Namen: gilt nicht mehr. Stammt es von
+    // der App aus der Zeit vor der Umstellung, räumt die Löschzeile es weg;
+    // ein von einer Nachbar-Subdomain gesetztes trägt eine Domain-Angabe und
+    // bleibt im Browser liegen, wird hier aber nie gelesen.
     if (req.cookies?.[LEGACY_COOKIE.name]) clearRefreshCookie(res)
     return res.status(401).json({ error: 'Kein Refresh-Token' })
   }
