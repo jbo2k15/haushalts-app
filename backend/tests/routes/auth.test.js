@@ -440,6 +440,108 @@ describe('POST /api/auth/refresh', () => {
   })
 })
 
+// /refresh und /logout lesen das Cookie. SameSite=Strict hält fremde Seiten
+// ab, aber keine andere Subdomain derselben Domain; deshalb prüfen beide
+// Routen, woher die Anfrage laut Browser stammt (middleware/origin.js).
+describe('Herkunftsprüfung an /refresh und /logout', () => {
+  const FRONTEND = 'http://localhost:3000' // FRONTEND_URL der Tests
+  const NEIGHBOUR = 'https://nachbar.example.com'
+
+  async function loggedInAgent() {
+    const agent = request.agent(app)
+    await createUser({ email: 'herkunft@test.com' })
+    const login = await agent.post('/api/auth/login').send({ email: 'herkunft@test.com', password: 'Test1234!x' })
+    expect(login.status).toBe(200)
+    return agent
+  }
+
+  const blocked = [
+    ['fremde Seite', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://boese.example.org' }],
+    ['andere Subdomain derselben Domain', { 'Sec-Fetch-Site': 'same-site', Origin: NEIGHBOUR }],
+    ['anderer Port desselben Hosts', { 'Sec-Fetch-Site': 'same-site', Origin: 'http://localhost:3001' }],
+    ['anderes Schema desselben Hosts', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://localhost:3000' }],
+    ['andere Herkunft ohne Origin-Angabe', { 'Sec-Fetch-Site': 'same-site' }],
+    ['unbekannter Wert in Sec-Fetch-Site', { 'Sec-Fetch-Site': 'irgendwas' }],
+    ['ohne Sec-Fetch-Site, Origin ist ein fremder Host', { Origin: NEIGHBOUR }],
+    ['ohne Sec-Fetch-Site, Origin ist kaputt', { Origin: 'null' }],
+  ]
+
+  it.each(blocked)('/refresh lehnt ab: %s (403), die Sitzung bleibt gültig', async (_label, headers) => {
+    const agent = await loggedInAgent()
+    const res = await agent.post('/api/auth/refresh').set(headers)
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('Diese Anfrage kommt nicht aus der App.')
+    expect(res.headers['set-cookie']).toBeUndefined()
+    // Das Cookie wurde nicht verbraucht: Die App selbst kann weiter erneuern.
+    expect((await agent.post('/api/auth/refresh').set('Sec-Fetch-Site', 'same-origin')).status).toBe(200)
+  })
+
+  it.each(blocked)('/logout lehnt ab: %s (403), niemand wird abgemeldet', async (_label, headers) => {
+    const agent = await loggedInAgent()
+    const res = await agent.post('/api/auth/logout').set(headers)
+    expect(res.status).toBe(403)
+    expect(await prisma.refreshToken.count()).toBe(1)
+    expect((await agent.post('/api/auth/refresh')).status).toBe(200)
+  })
+
+  it.each([
+    ['die App selbst (same-origin)', () => ({ 'Sec-Fetch-Site': 'same-origin' })],
+    ['vom Nutzer ausgelöst (none)', () => ({ 'Sec-Fetch-Site': 'none' })],
+    ['Großschreibung im Kopfwert', () => ({ 'Sec-Fetch-Site': 'Same-Origin' })],
+    ['getrenntes Frontend unter FRONTEND_URL', () => ({ 'Sec-Fetch-Site': 'same-site', Origin: FRONTEND })],
+    ['ohne Sec-Fetch-Site, Origin ist FRONTEND_URL', () => ({ Origin: FRONTEND })],
+    ['kein Browser: weder Sec-Fetch-Site noch Origin', () => ({})],
+  ])('/refresh und /logout nehmen an: %s', async (_label, headers) => {
+    const agent = await loggedInAgent()
+    expect((await agent.post('/api/auth/refresh').set(headers())).status).toBe(200)
+    expect((await agent.post('/api/auth/logout').set(headers())).status).toBe(200)
+    expect(await prisma.refreshToken.count()).toBe(0)
+  })
+
+  it.each([
+    ['mit Schrägstrich am Ende', 'http://localhost:3000/'],
+    ['mit Pfad', 'http://localhost:3000/app/'],
+    ['in Großschreibung', 'HTTP://LOCALHOST:3000'],
+  ])('erkennt FRONTEND_URL %s', async (_label, value) => {
+    const original = process.env.FRONTEND_URL
+    process.env.FRONTEND_URL = value
+    try {
+      const agent = await loggedInAgent()
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: FRONTEND })).status).toBe(200)
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: NEIGHBOUR })).status).toBe(403)
+    } finally {
+      process.env.FRONTEND_URL = original
+    }
+  })
+
+  it('gibt ohne FRONTEND_URL keine andere Herkunft frei', async () => {
+    const original = process.env.FRONTEND_URL
+    delete process.env.FRONTEND_URL
+    try {
+      const agent = await loggedInAgent()
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: FRONTEND })).status).toBe(403)
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200)
+    } finally {
+      process.env.FRONTEND_URL = original
+    }
+  })
+
+  // Für ältere Browser über https, die Sec-Fetch-Site noch nicht schicken.
+  it('nimmt ohne Sec-Fetch-Site eine Anfrage an, deren Origin zum angefragten Host passt, und lehnt eine Subdomain davon ab', async () => {
+    const agent = await loggedInAgent()
+    const res = await agent.post('/api/auth/refresh').set('Host', 'haushalt.example.net').set('Origin', 'http://haushalt.example.net')
+    expect(res.status).toBe(200)
+    const other = await agent.post('/api/auth/refresh').set('Host', 'haushalt.example.net').set('Origin', 'http://test.haushalt.example.net')
+    expect(other.status).toBe(403)
+  })
+
+  it('prüft nur die zwei Cookie-Routen: Anmelden von einer anderen Herkunft bleibt Sache von CORS', async () => {
+    await createUser({ email: 'herkunft2@test.com' })
+    const res = await request(app).post('/api/auth/login').set({ 'Sec-Fetch-Site': 'cross-site', Origin: NEIGHBOUR }).send({ email: 'herkunft2@test.com', password: 'Test1234!x' })
+    expect(res.status).toBe(200)
+  })
+})
+
 // Grundlage dafür, dass die App ohne CSRF-Token auskommt: Das Cookie dient
 // nur der Sitzungserneuerung. Stichprobe über fünf Routen (lesend, schreibend,
 // Admin): Ein Browser, der das Cookie mitschickt, ist damit nicht angemeldet.
@@ -452,6 +554,12 @@ describe('Cookies werden nur an zwei Routen eingelesen', () => {
       .filter(layer => layer.route?.stack.some(handler => handler.name === 'cookieParser'))
       .map(layer => layer.route.path)
     expect(paths.sort()).toEqual(['/logout', '/refresh'])
+    // Vor dem Einlesen des Cookies steht an beiden die Herkunftsprüfung.
+    for (const layer of authRoutes.stack.filter(l => ['/logout', '/refresh'].includes(l.route?.path))) {
+      const names = layer.route.stack.map(handler => handler.name)
+      expect(names.indexOf('requireOwnOrigin')).toBeGreaterThanOrEqual(0)
+      expect(names.indexOf('requireOwnOrigin')).toBeLessThan(names.indexOf('cookieParser'))
+    }
   })
 })
 
