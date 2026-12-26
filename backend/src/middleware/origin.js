@@ -12,9 +12,14 @@
 //   Nutzer selbst ausgelöst). Browser senden ihn nur an https und localhost.
 // - Origin: Schema, Host und Port der Seite, die die Anfrage stellt.
 //
-// Wer keinen der beiden Kopfzeilen schickt, ist kein Browser (Skript, Test,
-// Überwachung). Ohne Browser gibt es kein CSRF, und ohne Cookie bewirken die
-// Routen nichts; solche Anfragen laufen deshalb durch.
+// Wer keine der beiden Kopfzeilen schickt, ist in aller Regel kein Browser
+// (Skript, Test, Überwachung). Ohne Browser gibt es kein CSRF, und ohne Cookie
+// bewirken die Routen nichts; solche Anfragen laufen deshalb durch. Ausnahme
+// sind sehr alte Browser, die bei Formularen keine der beiden schickten: Für
+// sie bleibt es beim Schutz durch SameSite allein.
+//
+// Was diese Prüfung nicht leistet, steht in TODO.md (Cookie unterschieben,
+// Anfragegrenze aufbrauchen).
 
 function originOf(url) {
   try {
@@ -49,8 +54,11 @@ export function isOwnOrigin(req) {
   // darf das (Entwicklung mit getrenntem Frontend), keine Nachbar-Subdomain.
   if (site) return isFrontend
 
-  // Ohne Sec-Fetch-Site: unverschlüsselt im Heimnetz oder ein alter Browser.
-  // Dann entscheidet Origin; nginx reicht den Host unverändert durch.
+  // Ohne Sec-Fetch-Site: ein älterer Browser über https. (Unverschlüsselt
+  // schicken Browser den Kopf auch nicht, dort gibt es in Produktion aber gar
+  // kein Cookie, weil es "secure" ist.) Dann entscheidet Origin. nginx reicht
+  // den Host ohne Port durch; auf einem anderen Port als 80 oder 443 passt
+  // deshalb nur noch FRONTEND_URL.
   if (!origin) return true
   return isFrontend || (hostOf(origin) !== null && hostOf(origin) === req.get('host'))
 }

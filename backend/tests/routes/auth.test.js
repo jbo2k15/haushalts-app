@@ -458,6 +458,8 @@ describe('Herkunftsprüfung an /refresh und /logout', () => {
   const blocked = [
     ['fremde Seite', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://boese.example.org' }],
     ['andere Subdomain derselben Domain', { 'Sec-Fetch-Site': 'same-site', Origin: NEIGHBOUR }],
+    ['anderer Port desselben Hosts', { 'Sec-Fetch-Site': 'same-site', Origin: 'http://localhost:3001' }],
+    ['anderes Schema desselben Hosts', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://localhost:3000' }],
     ['andere Herkunft ohne Origin-Angabe', { 'Sec-Fetch-Site': 'same-site' }],
     ['unbekannter Wert in Sec-Fetch-Site', { 'Sec-Fetch-Site': 'irgendwas' }],
     ['ohne Sec-Fetch-Site, Origin ist ein fremder Host', { Origin: NEIGHBOUR }],
@@ -496,7 +498,36 @@ describe('Herkunftsprüfung an /refresh und /logout', () => {
     expect(await prisma.refreshToken.count()).toBe(0)
   })
 
-  it('nimmt ohne Sec-Fetch-Site eine Anfrage an, deren Origin zum angefragten Host passt (unverschlüsselt im Heimnetz)', async () => {
+  it.each([
+    ['mit Schrägstrich am Ende', 'http://localhost:3000/'],
+    ['mit Pfad', 'http://localhost:3000/app/'],
+    ['in Großschreibung', 'HTTP://LOCALHOST:3000'],
+  ])('erkennt FRONTEND_URL %s', async (_label, value) => {
+    const original = process.env.FRONTEND_URL
+    process.env.FRONTEND_URL = value
+    try {
+      const agent = await loggedInAgent()
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: FRONTEND })).status).toBe(200)
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: NEIGHBOUR })).status).toBe(403)
+    } finally {
+      process.env.FRONTEND_URL = original
+    }
+  })
+
+  it('gibt ohne FRONTEND_URL keine andere Herkunft frei', async () => {
+    const original = process.env.FRONTEND_URL
+    delete process.env.FRONTEND_URL
+    try {
+      const agent = await loggedInAgent()
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-site', Origin: FRONTEND })).status).toBe(403)
+      expect((await agent.post('/api/auth/refresh').set({ 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200)
+    } finally {
+      process.env.FRONTEND_URL = original
+    }
+  })
+
+  // Für ältere Browser über https, die Sec-Fetch-Site noch nicht schicken.
+  it('nimmt ohne Sec-Fetch-Site eine Anfrage an, deren Origin zum angefragten Host passt, und lehnt eine Subdomain davon ab', async () => {
     const agent = await loggedInAgent()
     const res = await agent.post('/api/auth/refresh').set('Host', 'haushalt.example.net').set('Origin', 'http://haushalt.example.net')
     expect(res.status).toBe(200)
