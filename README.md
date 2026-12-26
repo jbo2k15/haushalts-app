@@ -77,7 +77,7 @@ Alle Werte in `.env` ausfüllen:
 | `JWT_SECRET` | Langer zufälliger String — `openssl rand -hex 32` |
 | `ADMIN_EMAIL` | E-Mail-Adresse des ersten Admin-Accounts |
 | `ADMIN_PASSWORD` | Initiales Admin-Passwort (min. 10 Zeichen, Groß-/Kleinbuchstaben, Zahl, Sonderzeichen) |
-| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`). Muss genau die Adresse sein, unter der die App im Browser geöffnet wird: Anmeldung und Sitzungserneuerung nehmen nur Anfragen von dort an. Das gilt besonders ohne https auf einem anderen Port als 80 (z.B. `http://192.0.2.10:8080`) |
+| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`): die Adresse, unter der die App im Browser geöffnet wird. Ohne https auf einem anderen Port als 80 muss sie genau stimmen, sonst wird die Anmeldung abgelehnt. Ohne https bleibt man ohnehin nur bis zum Neuladen angemeldet, weil der Browser das Sitzungs-Cookie nur über https speichert |
 | `SMTP_HOST` | SMTP-Server (z.B. `smtp.gmail.com`) |
 | `SMTP_PORT` | SMTP-Port (z.B. `587`) |
 | `SMTP_USER` | Absender-E-Mail-Adresse |

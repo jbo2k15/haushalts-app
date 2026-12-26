@@ -74,8 +74,8 @@ export function createApp() {
     // dazu kommen 30s-Polling + SSE-Reconnects pro offenem Tab.
     app.use('/api/', limiter(1500, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
     // Die engen Grenzen der Anmelde-Routen zählen nur POST; etwas anderes
-    // kennen diese Routen nicht (alles andere endet im 404 und zählt weiter
-    // auf die allgemeine Grenze oben). Grund: Ohne https schickt ein Browser
+    // kennen diese Routen nicht (GET und andere Methoden enden im 404 und
+    // zählen weiter auf die allgemeine Grenze oben). Grund: Ohne https schickt ein Browser
     // bei einem eingebetteten Bild weder Sec-Fetch-Site noch Origin, die
     // Herkunftsprüfung hält das für ein Skript und lässt es durch. Eine fremde
     // Seite könnte sonst mit elf Bild-Adressen die Anmeldung sperren.

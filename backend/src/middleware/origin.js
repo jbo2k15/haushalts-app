@@ -16,9 +16,11 @@
 //
 // Wer keine der beiden Kopfzeilen schickt, ist in aller Regel kein Browser
 // (Skript, Test, Überwachung). Ohne Browser gibt es kein CSRF, und ohne Cookie
-// bewirken die Routen nichts; solche Anfragen laufen deshalb durch. Ausnahme
-// sind sehr alte Browser, die bei Formularen keine der beiden schickten: Für
-// sie bleibt es beim Schutz durch SameSite allein.
+// bewirken die Routen nichts; solche Anfragen laufen deshalb durch. Zwei
+// Ausnahmen, in denen doch ein Browser dahintersteckt: sehr alte Browser, die
+// bei Formularen keine der beiden schickten (für sie bleibt es beim Schutz
+// durch SameSite allein), und GET-Anfragen ohne https, etwa ein eingebettetes
+// Bild (siehe unten in isOwnOrigin).
 //
 // Gegen ein untergeschobenes Cookie hilft diese Prüfung nicht; dafür trägt
 // das Cookie in Produktion das Präfix "__Host-" (routes/auth.js).
