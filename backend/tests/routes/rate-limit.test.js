@@ -40,8 +40,18 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
   })
 
   // Sonst könnte eine beliebige Webseite den Browser eines Nutzers die Grenze
-  // aufbrauchen lassen, und die App zeigte bis zu 15 Minuten die Anmeldeseite.
-  it.each(['/api/auth/refresh', '/api/auth/logout'])('zählt abgelehnte Anfragen fremder Herkunft an %s nicht mit', async (path) => {
+  // aufbrauchen lassen: Die App zeigte bis zu 15 Minuten die Anmeldeseite, und
+  // niemand im Haushalt (eine gemeinsame IP) könnte sich anmelden oder sein
+  // Passwort zurücksetzen.
+  it.each([
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
+    '/api/auth/change-password',
+    '/api/auth/refresh',
+    '/api/auth/logout',
+  ])('zählt abgelehnte Anfragen fremder Herkunft an %s nicht mit', async (path) => {
     const limitedApp = createAppWithRateLimiting()
     for (let i = 0; i < 40; i++) {
       const res = await request(limitedApp).post(path).set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://fremd.example.org' })
@@ -49,6 +59,18 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
     }
     const own = await request(limitedApp).post(path).set('Sec-Fetch-Site', 'same-origin')
     expect(own.status).not.toBe(429)
+    expect(own.status).not.toBe(403)
+  })
+
+  // Gegenprobe: Die Grenze selbst gilt weiter, auch für Anfragen ohne
+  // Browser-Kopfzeilen (Skripte), die die Herkunftsprüfung durchlässt.
+  it('blockiert /forgot-password nach 5 Anfragen aus der App selbst', async () => {
+    const limitedApp = createAppWithRateLimiting()
+    let lastStatus
+    for (let i = 0; i < 6; i++) {
+      lastStatus = (await request(limitedApp).post('/api/auth/forgot-password').set('Sec-Fetch-Site', 'same-origin').send({})).status
+    }
+    expect(lastStatus).toBe(429)
   })
 
   it('lässt Anfragen an andere Routen durch, solange deren eigenes Limit nicht erreicht ist', async () => {

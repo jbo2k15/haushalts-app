@@ -1,6 +1,8 @@
 // Schutz für die zwei Routen, die das Sitzungs-Cookie lesen (/refresh und
 // /logout, siehe routes/auth.js): Sie nehmen nur Anfragen an, die von der App
-// selbst kommen.
+// selbst kommen. Dieselbe Prüfung steht vor allen Routen unter /api/auth
+// (app.js), dort aus einem zweiten Grund: Abgelehntes soll die Anfragegrenzen
+// nicht aufbrauchen.
 //
 // Warum zusätzlich zu SameSite=Strict: "Site" meint die ganze Domain. Eine
 // andere Subdomain derselben Domain gilt als dieselbe Site, ihr Browser-Skript
@@ -19,8 +21,7 @@
 // sie bleibt es beim Schutz durch SameSite allein.
 //
 // Gegen ein untergeschobenes Cookie hilft diese Prüfung nicht; dafür trägt
-// das Cookie in Produktion das Präfix "__Host-" (routes/auth.js). Sie steht
-// außerdem vor den Anfragegrenzen (app.js), damit Abgelehntes nicht mitzählt.
+// das Cookie in Produktion das Präfix "__Host-" (routes/auth.js).
 
 function originOf(url) {
   try {
