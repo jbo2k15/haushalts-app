@@ -73,13 +73,23 @@ export function createApp() {
     // Höher als früher: mehrere Haushaltsmitglieder teilen sich oft dieselbe NAT-IP,
     // dazu kommen 30s-Polling + SSE-Reconnects pro offenem Tab.
     app.use('/api/', limiter(1500, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/login',           limiter(10, 15 * 60 * 1000, 'Zu viele Anmeldeversuche. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/register',        limiter(5,  60 * 60 * 1000, 'Zu viele Registrierungsversuche. Bitte warte eine Stunde.'))
-    app.use('/api/auth/forgot-password', limiter(5,  60 * 60 * 1000, 'Zu viele Anfragen. Bitte warte eine Stunde.'))
-    app.use('/api/auth/reset-password',  limiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/change-password', limiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/refresh',         limiter(30, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/logout',          limiter(20, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    // Die engen Grenzen der Anmelde-Routen zählen nur POST; etwas anderes
+    // kennen diese Routen nicht (alles andere endet im 404 und zählt weiter
+    // auf die allgemeine Grenze oben). Grund: Ohne https schickt ein Browser
+    // bei einem eingebetteten Bild weder Sec-Fetch-Site noch Origin, die
+    // Herkunftsprüfung hält das für ein Skript und lässt es durch. Eine fremde
+    // Seite könnte sonst mit elf Bild-Adressen die Anmeldung sperren.
+    const postLimiter = (max, windowMs, message) => rateLimit({
+      windowMs, max, message: { error: message }, standardHeaders: true, legacyHeaders: false,
+      skip: req => req.method !== 'POST',
+    })
+    app.use('/api/auth/login',           postLimiter(10, 15 * 60 * 1000, 'Zu viele Anmeldeversuche. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/register',        postLimiter(5,  60 * 60 * 1000, 'Zu viele Registrierungsversuche. Bitte warte eine Stunde.'))
+    app.use('/api/auth/forgot-password', postLimiter(5,  60 * 60 * 1000, 'Zu viele Anfragen. Bitte warte eine Stunde.'))
+    app.use('/api/auth/reset-password',  postLimiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/change-password', postLimiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/refresh',         postLimiter(30, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/logout',          postLimiter(20, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
   }
 
   app.use('/api/auth', authRoutes)

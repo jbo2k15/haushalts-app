@@ -56,11 +56,14 @@ export function isOwnOrigin(req) {
   // darf das (Entwicklung mit getrenntem Frontend), keine Nachbar-Subdomain.
   if (site) return isFrontend
 
-  // Ohne Sec-Fetch-Site: ein älterer Browser über https. (Unverschlüsselt
-  // schicken Browser den Kopf auch nicht, dort gibt es in Produktion aber gar
-  // kein Cookie, weil es "secure" ist.) Dann entscheidet Origin. nginx reicht
-  // den Host ohne Port durch; auf einem anderen Port als 80 oder 443 passt
-  // deshalb nur noch FRONTEND_URL.
+  // Ohne Sec-Fetch-Site: ein älterer Browser über https, oder ein Aufruf ohne
+  // https (Heimnetz); dort schicken Browser den Kopf nicht. Dann entscheidet
+  // Origin, das Browser bei POST mitschicken. nginx reicht den Host ohne Port
+  // durch; auf einem anderen Port als 80 oder 443 passt deshalb nur noch
+  // FRONTEND_URL (siehe README). Fehlt auch Origin, ist es ein Skript oder,
+  // ohne https, eine GET-Anfrage aus einer beliebigen Seite (etwa ein
+  // eingebettetes Bild). Die lässt sich hier nicht erkennen; deshalb zählen
+  // die Grenzen der Anmelde-Routen nur POST (app.js).
   if (!origin) return true
   return isFrontend || (hostOf(origin) !== null && hostOf(origin) === req.get('host'))
 }
