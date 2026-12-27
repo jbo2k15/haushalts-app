@@ -152,6 +152,73 @@ jobs:
             frontend/test-results
           retention-days: 7
 
+  # Baut das Backend-Image so, wie es der Deploy baut, und startet es so, wie
+  # es im Betrieb läuft (nur lesbar, ohne Rechte, als UID 1000). Die übrigen
+  # Jobs starten das Backend direkt mit Node und sehen das Dockerfile nie; ein
+  # Fehler dort fiele sonst erst beim Deploy auf dem echten Server auf.
+  # Alle Werte sind Wegwerfwerte und entstehen im Lauf, nichts davon ist geheim.
+  image:
+    name: Backend-Image (Bau und Start)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image bauen wie beim Deploy
+        run: docker build --pull --build-arg CACHE_BUST="$(date +%Y-%m-%d)" -t haushalts-backend:ci backend
+      # Im laufenden Container wird nichts installiert. Was nicht drin ist,
+      # kann weder Lücken melden noch missbraucht werden.
+      - name: Fertiges Image enthält weder Paketverwaltung noch Bauwerkzeuge
+        run: |
+          docker run --rm --entrypoint sh haushalts-backend:ci -c '
+            for tool in npm npx yarn corepack python3 make gcc g++; do
+              if command -v "$tool" >/dev/null 2>&1; then
+                echo "FEHLER: $tool liegt im fertigen Image"; exit 1
+              fi
+            done
+            if [ -e /usr/local/lib/node_modules/npm ]; then
+              echo "FEHLER: /usr/local/lib/node_modules/npm liegt im fertigen Image"; exit 1
+            fi
+            echo "ok: keine Paketverwaltung, keine Bauwerkzeuge"'
+      - name: Container starten wie im Betrieb
+        run: |
+          set -euo pipefail
+          docker volume create ci-db >/dev/null
+          # Ein neues Volume gehört root, die App läuft als UID 1000.
+          docker run --rm --user 0 --entrypoint chown -v ci-db:/data haushalts-backend:ci 1000:1000 /data
+          keys=$(docker run --rm --entrypoint node haushalts-backend:ci -e "import('web-push').then(m => { const k = (m.default ?? m).generateVAPIDKeys(); console.log(k.publicKey + ' ' + k.privateKey) })")
+          docker run -d --name backend \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp \
+            -v ci-db:/data -p 127.0.0.1:3001:3001 \
+            -e DATABASE_URL=file:/data/haushalt.db -e NODE_ENV=production \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e ADMIN_EMAIL=admin@example.com -e ADMIN_PASSWORD="Ci-$(openssl rand -hex 8)-A1" \
+            -e FRONTEND_URL=http://localhost \
+            -e VAPID_PUBLIC_KEY="${keys% *}" -e VAPID_PRIVATE_KEY="${keys#* }" \
+            -e VAPID_EMAIL=mailto:admin@example.com \
+            haushalts-backend:ci
+      - name: Backend wird gesund, Migrationen sind eingespielt
+        run: |
+          set -euo pipefail
+          wait_healthy() {
+            for _ in $(seq 1 45); do
+              if curl -fsS http://127.0.0.1:3001/api/health >/dev/null 2>&1; then return 0; fi
+              if [ "$(docker inspect -f '{{.State.Running}}' backend)" != "true" ]; then return 1; fi
+              sleep 2
+            done
+            return 1
+          }
+          if ! wait_healthy; then docker logs backend; echo "FEHLER: Backend wurde nicht gesund"; exit 1; fi
+          docker logs backend 2>&1 | tee first-start.log
+          grep -F "All migrations have been successfully applied." first-start.log
+          # Zweiter Start auf derselben Datenbank: nichts mehr einzuspielen,
+          # der Admin besteht schon. So startet der Container nach jedem Deploy.
+          docker restart backend >/dev/null
+          if ! wait_healthy; then docker logs backend; echo "FEHLER: Backend wurde nach dem Neustart nicht gesund"; exit 1; fi
+          docker logs --since 1m backend 2>&1 | tee second-start.log
+          grep -F "No pending migrations to apply." second-start.log
+
   # Auto-Deploy auf den Proxmox-Server (self-hosted Runner in LXC 103).
   # Nur nach gruenen Jobs, nur Push auf main (nie pull_request - oeffentliches
   # Repo!). Gilt seit 2026-11-10 auch fuer "chore: auto security patch"-Commits
@@ -162,7 +229,7 @@ jobs:
   # "in progress" waere (needs garantiert Gruen).
   deploy:
     name: Deploy (self-hosted)
-    needs: [audit, lint, secrets, backend-tests, e2e]
+    needs: [audit, lint, secrets, backend-tests, e2e, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, proxmox-prod]
     concurrency:

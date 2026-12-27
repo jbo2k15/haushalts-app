@@ -23,6 +23,14 @@ updates:
       # Prisma v13 freigibt. Minor/Patch-Updates innerhalb v12 kommen weiter.
       - dependency-name: "better-sqlite3"
         update-types: ["version-update:semver-major"]
+      # Prisma 8 ist kein Versionssprung, sondern eine Neufassung: andere
+      # Befehle, kein erzeugter Client, jede Abfrage neu zu schreiben, SQLite
+      # dort erst "Early Access" (geprüft 2026-12-27, siehe TODO.md). Die App
+      # bleibt bei Prisma 7, das laut Hersteller noch 18 Monate nach Erscheinen
+      # von 8.0 (2026-12-22) Korrekturen bekommt. Updates innerhalb von 7
+      # kommen weiter.
+      - dependency-name: "prisma"
+        versions: [">=8.0.0"]
     groups:
       backend-minor-patch:
         update-types: ["minor", "patch"]
