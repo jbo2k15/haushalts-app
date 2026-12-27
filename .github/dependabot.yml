@@ -28,7 +28,8 @@ updates:
       # dort erst "Early Access" (geprüft 2026-12-27, siehe TODO.md). Die App
       # bleibt bei Prisma 7, das laut Hersteller noch 18 Monate nach Erscheinen
       # von 8.0 (2026-12-22) Korrekturen bekommt. Updates innerhalb von 7
-      # kommen weiter.
+      # kommen weiter. Folge: Wird eine Lücke nur in Prisma 8 behoben, kommt
+      # dafür kein Pull Request; der Befund selbst bleibt in der Liste sichtbar.
       - dependency-name: "prisma"
         versions: [">=8.0.0"]
     groups:

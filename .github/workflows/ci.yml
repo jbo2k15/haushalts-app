@@ -25,11 +25,12 @@ jobs:
       # npm audit liest die package-lock.json — kein `npm ci`/node_modules nötig.
       # Gate absichtlich auf `critical`: 0 Criticals heute → grün, blockt aber jeden
       # neu eingeschleppten Critical beim Merge. HIGH-CVEs werden bewusst NICHT hart
-      # geblockt, weil die bekannte Prisma-devDep-Kette (deepmerge-ts/mysql2/@prisma
-      # /config, GHSA-ggr8-5vv4-36mx / GHSA-3f6p-5ww8-9rcr / GHSA-rgwj-5xj2-c3m3)
-      # ohne Breaking-Downgrade nicht fixbar ist und über Routine + Dependabot
-      # kontinuierlich beobachtet wird. Upgrade-Pfad auf ein HIGH-Gate: `audit-ci`
-      # mit Allowlist dieser drei GHSA-IDs statt `npm audit --audit-level`.
+      # geblockt. Stand 2026-12-27 betrifft das mysql2 (GHSA-f763-mv98-7rv9), das
+      # das Prisma-Werkzeug 7.10.1 in fester Version mitbringt; die App nutzt
+      # SQLite und baut keine MySQL-Verbindung auf (Einordnung in TODO.md). Die
+      # früheren Funde in derselben Kette (deepmerge-ts, @prisma/config) sind seit
+      # Oktober 2026 behoben. Upgrade-Pfad auf ein HIGH-Gate: `audit-ci` mit
+      # Allowlist der dann offenen GHSA-IDs statt `npm audit --audit-level`.
       - name: Backend audit
         working-directory: backend
         run: npm audit --audit-level=critical
@@ -168,8 +169,10 @@ jobs:
       - name: Image bauen wie beim Deploy
         run: docker build --pull --build-arg CACHE_BUST="$(date +%Y-%m-%d)" -t haushalts-backend:ci backend
       # Im laufenden Container wird nichts installiert. Was nicht drin ist,
-      # kann weder Lücken melden noch missbraucht werden.
-      - name: Fertiges Image enthält weder Paketverwaltung noch Bauwerkzeuge
+      # kann weder Lücken melden noch missbraucht werden. apk bleibt, weil das
+      # Basis-Image darauf aufbaut; es ist im nur lesbaren Container ohne Root
+      # wirkungslos.
+      - name: Fertiges Image enthält weder Node-Paketverwaltung noch Bauwerkzeuge
         run: |
           docker run --rm --entrypoint sh haushalts-backend:ci -c '
             for tool in npm npx yarn corepack python3 make gcc g++; do
@@ -180,7 +183,7 @@ jobs:
             if [ -e /usr/local/lib/node_modules/npm ]; then
               echo "FEHLER: /usr/local/lib/node_modules/npm liegt im fertigen Image"; exit 1
             fi
-            echo "ok: keine Paketverwaltung, keine Bauwerkzeuge"'
+            echo "ok: keine Node-Paketverwaltung, keine Bauwerkzeuge"'
       - name: Container starten wie im Betrieb
         run: |
           set -euo pipefail
@@ -214,10 +217,13 @@ jobs:
           grep -F "All migrations have been successfully applied." first-start.log
           # Zweiter Start auf derselben Datenbank: nichts mehr einzuspielen,
           # der Admin besteht schon. So startet der Container nach jedem Deploy.
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sleep 1
           docker restart backend >/dev/null
           if ! wait_healthy; then docker logs backend; echo "FEHLER: Backend wurde nach dem Neustart nicht gesund"; exit 1; fi
-          docker logs --since 1m backend 2>&1 | tee second-start.log
+          docker logs --since "$since" backend 2>&1 | tee second-start.log
           grep -F "No pending migrations to apply." second-start.log
+          if grep -q "Applying migration" second-start.log; then echo "FEHLER: zweiter Start hat Migrationen eingespielt"; exit 1; fi
 
   # Auto-Deploy auf den Proxmox-Server (self-hosted Runner in LXC 103).
   # Nur nach gruenen Jobs, nur Push auf main (nie pull_request - oeffentliches
