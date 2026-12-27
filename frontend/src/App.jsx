@@ -34,8 +34,9 @@ function ProtectedRoute({ children, adminOnly = false }) {
   const { user, loading, pausedUntil } = useAuth()
   if (loading) return <div className="flex items-center justify-center h-screen text-gray-400">Laden…</div>
   // Vor der Weiterleitung zur Anmeldung: Hängt die Sitzungserneuerung an der
-  // Anfragegrenze, ist niemand abgemeldet. Dann wartet die App mit einem
-  // Hinweis, statt eine Anmeldung zu verlangen, die gar nicht nötig ist.
+  // Anfragegrenze, ist offen, ob jemand angemeldet ist. Dann wartet die App
+  // mit einem Hinweis, statt eine Anmeldung zu verlangen, die meist gar nicht
+  // nötig ist. Geschützte Inhalte zeigt sie in dieser Zeit nicht.
   if (pausedUntil !== null) return <SessionPaused until={pausedUntil} />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustChangePassword && window.location.pathname !== '/change-password') {
