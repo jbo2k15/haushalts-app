@@ -144,6 +144,20 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
     expect(Number(second.headers['ratelimit-remaining'])).toBe(1498)
   })
 
+  // Vorab-Anfragen (OPTIONS) beantwortet cors() vor den Grenzen; auch sie
+  // dürfen die allgemeine Grenze nicht aufbrauchen.
+  it('zählt CORS-Vorabanfragen fremder Herkunft nicht auf die allgemeine Grenze', async () => {
+    const limitedApp = createAppWithRateLimiting()
+    for (let i = 0; i < 40; i++) {
+      const res = await request(limitedApp).options('/api/tasks')
+        .set({ Origin: 'https://fremd.example.org', 'Sec-Fetch-Site': 'cross-site', 'Access-Control-Request-Method': 'POST' })
+      expect(res.status).toBe(204)
+      expect(res.headers['ratelimit-remaining']).toBeUndefined()
+    }
+    const own = await request(limitedApp).get('/api/health').set('Sec-Fetch-Site', 'same-origin')
+    expect(Number(own.headers['ratelimit-remaining'])).toBe(1499)
+  })
+
   // Rücksprung (API_ORIGIN_CHECK=log): Verhalten wie vor der Prüfung, fremde
   // Anfragen laufen durch und zählen mit.
   it('zählt fremde Anfragen mit, solange die Prüfung nur protokolliert', async () => {

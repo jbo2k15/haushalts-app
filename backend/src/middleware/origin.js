@@ -112,12 +112,21 @@ export function isApiOriginCheckLogOnly() {
 const REPORT_INTERVAL_MS = 60 * 60 * 1000
 const REPORT_MAX_KEYS = 200
 const KNOWN_SITES = ['cross-site', 'same-site', 'same-origin', 'none']
+// Die Bereiche unter /api, die es gibt (app.js; ein Test vergleicht beides).
+// Nur sie erscheinen namentlich im Log, alles andere als "/api/(andere)".
+// Sonst könnte ein Anfragender mit frei erfundenen Adressen eigenen Text ins
+// Log bringen und mit einer einzigen Seite alle Plätze belegen.
+export const API_AREAS = [
+  'auth', 'display', 'duty', 'events', 'fairness', 'health', 'pauses', 'release-notes',
+  'storage', 'tasks', 'users', 'vapid-public-key', 'waste', 'weather',
+]
 const reports = new Map()
+let limitReportedAt = 0
 
 function describeRequest(req) {
   const method = /^[A-Z]{1,10}$/.test(req.method) ? req.method : 'ANDERE'
   const segment = req.path.split('/')[1] || ''
-  const area = /^[a-z0-9-]{1,30}$/.test(segment) ? `/api/${segment}` : '/api/(andere)'
+  const area = API_AREAS.includes(segment) ? `/api/${segment}` : '/api/(andere)'
   const rawSite = String(req.get('sec-fetch-site') || '').toLowerCase()
   const site = !rawSite ? 'fehlt' : KNOWN_SITES.includes(rawSite) ? rawSite : 'unbekannt'
   const rawOrigin = req.get('origin')
@@ -138,7 +147,16 @@ function reportForeignOrigin(req, action) {
     for (const [k, entry] of reports) {
       if (now - entry.at >= REPORT_INTERVAL_MS) reports.delete(k)
     }
-    if (reports.size >= REPORT_MAX_KEYS) return
+    if (reports.size >= REPORT_MAX_KEYS) {
+      // Einmal je Stunde sagen, dass das Log ab hier unvollständig ist: Wer
+      // darin ein ausgesperrtes Gerät sucht, soll nicht aus einer fehlenden
+      // Zeile schließen, es sei nichts abgelehnt worden.
+      if (now - limitReportedAt >= REPORT_INTERVAL_MS) {
+        limitReportedAt = now
+        console.warn(`[HERKUNFT] Obergrenze von ${REPORT_MAX_KEYS} Meldungen je Stunde erreicht; weitere Kombinationen stehen bis dahin nicht im Log`)
+      }
+      return
+    }
   }
   const repeats = known ? known.repeats : 0
   reports.set(key, { at: now, repeats: 0 })

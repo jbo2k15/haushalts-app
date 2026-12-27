@@ -4,7 +4,9 @@ import { format } from 'util'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import prisma from '../../src/lib/prisma.js'
+import { readFileSync } from 'fs'
 import { createApp } from '../../src/app.js'
+import { API_AREAS } from '../../src/middleware/origin.js'
 
 // Herkunftsprüfung vor allen Routen unter /api, die nicht zu /api/auth gehören
 // (requireOwnOriginForApi). Die Prüfung unter /api/auth selbst steht in
@@ -136,6 +138,29 @@ describe('Herkunftsprüfung vor allen übrigen Routen unter /api', () => {
   })
 })
 
+// Vorab-Anfragen des Browsers (OPTIONS) beantwortet cors() in app.js selbst,
+// vor Herkunftsprüfung und Anfragegrenze. Sie tragen kein Token, führen nichts
+// aus und geben einer fremden Herkunft nichts frei. Festgehalten, damit ein
+// Umstellen der Reihenfolge in app.js auffällt.
+describe('CORS-Vorabanfragen (OPTIONS)', () => {
+  const preflight = origin => request(app).options('/api/tasks')
+    .set({ Origin: origin, 'Sec-Fetch-Site': origin === FRONTEND ? 'same-site' : 'cross-site', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization' })
+
+  it('beantwortet cors() für die Adresse unter FRONTEND_URL mit einer Freigabe', async () => {
+    const res = await preflight(FRONTEND)
+    expect(res.status).toBe(204)
+    expect(res.headers['access-control-allow-origin']).toBe(FRONTEND)
+  })
+
+  it('gibt einer fremden Herkunft nichts frei und meldet sie nicht', async () => {
+    const res = await preflight(FOREIGN.Origin)
+    expect(res.status).toBe(204)
+    expect(res.headers['access-control-allow-origin']).not.toBe(FOREIGN.Origin)
+    expect(res.headers['access-control-allow-origin']).not.toBe('*')
+    expect(logLines()).toEqual([])
+  })
+})
+
 describe('Rücksprung: API_ORIGIN_CHECK=log protokolliert nur', () => {
   it.each(['log', 'LOG', ' Log '])('lässt mit dem Wert "%s" fremde Herkunft durch und schreibt eine Zeile', async (value) => {
     process.env.API_ORIGIN_CHECK = value
@@ -213,6 +238,27 @@ describe('Meldungen der Herkunftsprüfung im Log', () => {
     expect(logLines()).toHaveLength(3)
   })
 
+  // Sonst brächte eine fremde Seite mit erfundenen Adressen eigenen Text ins
+  // Log und belegte allein alle 200 Plätze; ein danach abgelehntes echtes
+  // Gerät bekäme keine Zeile mehr.
+  it('führt Adressen, die es nicht gibt, gemeinsam als "/api/(andere)"', async () => {
+    const headers = foreign('erfunden')
+    for (let i = 0; i < 30; i++) await request(app).get(`/api/kauf-jetzt-${i}`).set(headers)
+    const lines = logLines()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('/api/(andere)')
+    expect(lines[0]).not.toContain('kauf-jetzt')
+  })
+
+  // Kommt ein Bereich unter /api dazu, gehört er in die Liste, sonst stünde er
+  // im Log nur als "(andere)".
+  it('kennt genau die Bereiche, die app.js unter /api einhängt', () => {
+    const source = readFileSync(new URL('../../src/app.js', import.meta.url), 'utf8')
+    const mounted = [...source.matchAll(/app\.(?:use|get|post|put|delete)\('\/api\/([a-z-]+)/g)].map(m => m[1])
+    expect(mounted.length).toBeGreaterThan(10)
+    expect([...new Set(mounted)].sort()).toEqual([...API_AREAS].sort())
+  })
+
   // In der Adresse von /api/events steht das Ticket für die Verbindung.
   it('schreibt weder die Abfragezeichenkette noch Teile der Adresse hinter dem Bereich ins Log', async () => {
     await request(app).get('/api/events?ticket=streng-geheim-123').set(foreign('ticket'))
@@ -274,11 +320,15 @@ describe('Meldungen der Herkunftsprüfung im Log', () => {
       const res = await request(app).get('/api/tasks').set({ 'Sec-Fetch-Site': 'cross-site', Origin: `https://viele-${i}.example.org` })
       expect(res.status).toBe(403)
     }
-    expect(logLines()).toHaveLength(200)
+    const lines = logLines()
+    expect(lines.filter(line => line.includes('abgelehnt'))).toHaveLength(200)
+    // Dass das Log ab hier unvollständig ist, steht genau einmal darin.
+    expect(lines.filter(line => line.includes('Obergrenze von 200 Meldungen'))).toHaveLength(1)
+    expect(lines).toHaveLength(201)
 
     // Nach einer Stunde ist wieder Platz.
     vi.setSystemTime(new Date(Date.now() + HOUR + 1000))
     await request(app).get('/api/tasks').set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://spaeter.example.org' })
-    expect(logLines()).toHaveLength(201)
+    expect(logLines().filter(line => line.includes('abgelehnt'))).toHaveLength(201)
   })
 })
