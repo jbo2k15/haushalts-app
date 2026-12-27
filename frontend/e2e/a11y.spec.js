@@ -575,10 +575,45 @@ test('Verwaltung: Sortieren der Aufgaben per Tastatur, ohne Verstoß', async ({ 
   await expect(page.locator('[data-testid="task-edit"]').first()).toBeVisible()
 })
 
+// Hinweis, wenn die Sitzungserneuerung an der Anfragegrenze hängt (429): steht
+// an der Stelle der eigentlichen Ansicht. Das Verhalten prüft
+// session-pause.spec.js; hier geht es um die Bedienbarkeit.
+async function showSessionPaused(page) {
+  await login(page)
+  await page.route('**/api/auth/refresh', route => route.fulfill({
+    status: 429, contentType: 'application/json', headers: { 'Retry-After': '600' },
+    body: JSON.stringify({ error: 'Zu viele Anfragen. Bitte warte 15 Minuten.' }),
+  }))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Einen Moment bitte' })).toBeVisible()
+}
+
+test('Hinweis bei pausierter Sitzung ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await showSessionPaused(page)
+  expect(await auditViolations(page)).toEqual([])
+  await expect(page).toHaveTitle('Einen Moment bitte – Haushalt')
+  // Bei 360 px Breite scrollt nichts seitlich.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  // Der eine Knopf ist mit der Tastatur erreichbar und groß genug zum Antippen.
+  const button = page.getByRole('button', { name: 'Stattdessen neu anmelden' })
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+  expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/login')
+})
+
 // Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben
 // und damit andere Kontraste.
 test.describe('dunkles Design', () => {
   test.use({ colorScheme: 'dark' })
+
+  test('Hinweis bei pausierter Sitzung ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+    await showSessionPaused(page)
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    expect(await auditViolations(page)).toEqual([])
+  })
 
   for (const [name, testId, url] of [
     ['Aufgaben', 'nav-home', '/'],
