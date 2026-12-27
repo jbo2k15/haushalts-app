@@ -98,6 +98,14 @@ CODE=$(curl -s -o /dev/null -w "%{http_code}" \
 # Die Selbst-Registrierung ist abschaltbar (Standard: aus, Schalter in den
 # Einstellungen). Ist sie aus, MUSS /register mit 404 antworten - das ist dann
 # der erwartete, sichere Zustand und kein Fehler.
+#
+# 429 gilt bei allen drei Aufrufen von /register in diesem Skript als erwartet:
+# Die Grenze dort (5 POST je Stunde und IP) greift vor der Route, auch wenn die
+# Registrierung aus ist, und dieses Skript ruft sie dreimal je Lauf auf. Startet
+# das Backend zwischen zwei Deploys nicht neu (nur das Frontend wurde gebaut),
+# trifft schon der zweite Lauf binnen einer Stunde die Grenze, der dritte mit
+# jedem Aufruf. Die App ist dann in Ordnung; nur lässt sich die Eingabeprüfung
+# hinter der Grenze in diesem Lauf nicht prüfen, und das steht in der Zeile.
 REG_ENABLED=$(curl -s "$BASE_URL/api/auth/config" 2>/dev/null | grep -o '"registrationEnabled":[a-z]*' | cut -d: -f2)
 if [ "$REG_ENABLED" = "true" ]; then
   if [ "$CODE" = "400" ] || [ "$CODE" = "409" ] || [ "$CODE" = "429" ]; then
@@ -109,6 +117,8 @@ if [ "$REG_ENABLED" = "true" ]; then
 elif [ "$REG_ENABLED" = "false" ]; then
   if [ "$CODE" = "404" ]; then
     ok "Registrierung ist aus: POST /api/auth/register → 404"
+  elif [ "$CODE" = "429" ]; then
+    ok "Registrierung ist aus: POST /api/auth/register → 429 (Anfragegrenze erreicht, greift vor der Route)"
   else
     fail "Registrierung ist aus, aber POST /api/auth/register → $CODE (erwartet 404)"
   fi
@@ -152,6 +162,8 @@ if [ "$REG_ENABLED" != "true" ] && [ "$CODE" = "404" ]; then
   ok "Registrierung ist aus: schwaches Passwort → 404 (gar nicht erst geprüft)"
 elif [ "$CODE" = "400" ]; then
   ok "Registrierung mit schwachem Passwort → 400"
+elif [ "$CODE" = "429" ]; then
+  ok "Registrierung mit schwachem Passwort → 429 (Anfragegrenze erreicht, Eingabeprüfung in diesem Lauf nicht geprüft)"
 else
   fail "Registrierung mit schwachem Passwort → $CODE (erwartet 400)"
 fi
@@ -164,6 +176,8 @@ if [ "$REG_ENABLED" != "true" ] && [ "$CODE" = "404" ]; then
   ok "Registrierung ist aus: zu langer Name → 404 (gar nicht erst geprüft)"
 elif [ "$CODE" = "400" ]; then
   ok "Registrierung mit zu langem Namen → 400"
+elif [ "$CODE" = "429" ]; then
+  ok "Registrierung mit zu langem Namen → 429 (Anfragegrenze erreicht, Eingabeprüfung in diesem Lauf nicht geprüft)"
 else
   warn "Registrierung mit zu langem Namen → $CODE (erwartet 400)"
 fi
