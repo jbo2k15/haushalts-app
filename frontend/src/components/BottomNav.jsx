@@ -18,11 +18,12 @@ const ITEMS = [
 const HIDDEN_ON = ['/login', '/register', '/forgot-password', '/reset-password', '/change-password']
 
 export default function BottomNav() {
-  const { user } = useAuth()
+  const { user, pausedUntil } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
 
-  if (!user || HIDDEN_ON.includes(location.pathname)) return null
+  // Während der Pause (SessionPaused) führt keine der Ansichten weiter.
+  if (!user || pausedUntil !== null || HIDDEN_ON.includes(location.pathname)) return null
 
   const items = ITEMS.filter(item => !item.adminOnly || user.role === 'admin')
 
