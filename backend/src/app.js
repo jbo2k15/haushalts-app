@@ -55,12 +55,15 @@ export function createApp() {
   })
 
   // Vor den Anfragegrenzen: Was die Herkunftsprüfung ablehnt, soll nicht
-  // mitzählen. Sonst könnte eine beliebige Webseite den Browser eines Nutzers
-  // 30-mal /refresh aufrufen lassen; die Aufrufe würden abgelehnt, die Grenze
-  // wäre trotzdem erreicht, und die App zeigte bis zu 15 Minuten die
-  // Anmeldeseite. Die Prüfung steht zusätzlich an den Routen selbst
-  // (routes/auth.js), damit sie nicht von dieser Zeile abhängt.
-  app.use(['/api/auth/refresh', '/api/auth/logout'], requireOwnOrigin)
+  // mitzählen. Die Grenzen zählen je IP; sonst könnte eine beliebige Webseite
+  // den Browser eines Nutzers elfmal /login oder 30-mal /refresh aufrufen
+  // lassen, und der ganze Haushalt (eine gemeinsame IP) käme bis zu einer
+  // Stunde nicht mehr an Anmeldung, Erneuerung oder Passwort-Rücksetzung.
+  // Gilt für alles unter /api/auth: Diese Routen ruft nur die App selbst auf
+  // (oder ein Skript ohne Browser, das durchläuft). An /refresh und /logout
+  // steht die Prüfung zusätzlich an den Routen selbst (routes/auth.js), weil
+  // dort das Cookie gelesen wird und das nicht von dieser Zeile abhängen soll.
+  app.use('/api/auth', requireOwnOrigin)
 
   // Rate limiting — disabled in tests to avoid interference
   if (process.env.NODE_ENV !== 'test') {
@@ -70,13 +73,23 @@ export function createApp() {
     // Höher als früher: mehrere Haushaltsmitglieder teilen sich oft dieselbe NAT-IP,
     // dazu kommen 30s-Polling + SSE-Reconnects pro offenem Tab.
     app.use('/api/', limiter(1500, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/login',           limiter(10, 15 * 60 * 1000, 'Zu viele Anmeldeversuche. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/register',        limiter(5,  60 * 60 * 1000, 'Zu viele Registrierungsversuche. Bitte warte eine Stunde.'))
-    app.use('/api/auth/forgot-password', limiter(5,  60 * 60 * 1000, 'Zu viele Anfragen. Bitte warte eine Stunde.'))
-    app.use('/api/auth/reset-password',  limiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/change-password', limiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/refresh',         limiter(30, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
-    app.use('/api/auth/logout',          limiter(20, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    // Die engen Grenzen der Anmelde-Routen zählen nur POST; etwas anderes
+    // kennen diese Routen nicht (GET und andere Methoden enden im 404 und
+    // zählen weiter auf die allgemeine Grenze oben). Grund: Ohne https schickt ein Browser
+    // bei einem eingebetteten Bild weder Sec-Fetch-Site noch Origin, die
+    // Herkunftsprüfung hält das für ein Skript und lässt es durch. Eine fremde
+    // Seite könnte sonst mit elf Bild-Adressen die Anmeldung sperren.
+    const postLimiter = (max, windowMs, message) => rateLimit({
+      windowMs, max, message: { error: message }, standardHeaders: true, legacyHeaders: false,
+      skip: req => req.method !== 'POST',
+    })
+    app.use('/api/auth/login',           postLimiter(10, 15 * 60 * 1000, 'Zu viele Anmeldeversuche. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/register',        postLimiter(5,  60 * 60 * 1000, 'Zu viele Registrierungsversuche. Bitte warte eine Stunde.'))
+    app.use('/api/auth/forgot-password', postLimiter(5,  60 * 60 * 1000, 'Zu viele Anfragen. Bitte warte eine Stunde.'))
+    app.use('/api/auth/reset-password',  postLimiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/change-password', postLimiter(5,  15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/refresh',         postLimiter(30, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
+    app.use('/api/auth/logout',          postLimiter(20, 15 * 60 * 1000, 'Zu viele Anfragen. Bitte warte 15 Minuten.'))
   }
 
   app.use('/api/auth', authRoutes)

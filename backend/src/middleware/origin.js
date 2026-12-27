@@ -1,6 +1,8 @@
 // Schutz für die zwei Routen, die das Sitzungs-Cookie lesen (/refresh und
 // /logout, siehe routes/auth.js): Sie nehmen nur Anfragen an, die von der App
-// selbst kommen.
+// selbst kommen. Dieselbe Prüfung steht vor allen Routen unter /api/auth
+// (app.js), dort aus einem zweiten Grund: Abgelehntes soll die Anfragegrenzen
+// nicht aufbrauchen.
 //
 // Warum zusätzlich zu SameSite=Strict: "Site" meint die ganze Domain. Eine
 // andere Subdomain derselben Domain gilt als dieselbe Site, ihr Browser-Skript
@@ -14,13 +16,14 @@
 //
 // Wer keine der beiden Kopfzeilen schickt, ist in aller Regel kein Browser
 // (Skript, Test, Überwachung). Ohne Browser gibt es kein CSRF, und ohne Cookie
-// bewirken die Routen nichts; solche Anfragen laufen deshalb durch. Ausnahme
-// sind sehr alte Browser, die bei Formularen keine der beiden schickten: Für
-// sie bleibt es beim Schutz durch SameSite allein.
+// bewirken die Routen nichts; solche Anfragen laufen deshalb durch. Zwei
+// Ausnahmen, in denen doch ein Browser dahintersteckt: sehr alte Browser, die
+// bei Formularen keine der beiden schickten (für sie bleibt es beim Schutz
+// durch SameSite allein), und GET-Anfragen ohne https, etwa ein eingebettetes
+// Bild (siehe unten in isOwnOrigin).
 //
 // Gegen ein untergeschobenes Cookie hilft diese Prüfung nicht; dafür trägt
-// das Cookie in Produktion das Präfix "__Host-" (routes/auth.js). Sie steht
-// außerdem vor den Anfragegrenzen (app.js), damit Abgelehntes nicht mitzählt.
+// das Cookie in Produktion das Präfix "__Host-" (routes/auth.js).
 
 function originOf(url) {
   try {
@@ -55,11 +58,14 @@ export function isOwnOrigin(req) {
   // darf das (Entwicklung mit getrenntem Frontend), keine Nachbar-Subdomain.
   if (site) return isFrontend
 
-  // Ohne Sec-Fetch-Site: ein älterer Browser über https. (Unverschlüsselt
-  // schicken Browser den Kopf auch nicht, dort gibt es in Produktion aber gar
-  // kein Cookie, weil es "secure" ist.) Dann entscheidet Origin. nginx reicht
-  // den Host ohne Port durch; auf einem anderen Port als 80 oder 443 passt
-  // deshalb nur noch FRONTEND_URL.
+  // Ohne Sec-Fetch-Site: ein älterer Browser über https, oder ein Aufruf ohne
+  // https (Heimnetz); dort schicken Browser den Kopf nicht. Dann entscheidet
+  // Origin, das Browser bei POST mitschicken. nginx reicht den Host ohne Port
+  // durch; auf einem anderen Port als 80 oder 443 passt deshalb nur noch
+  // FRONTEND_URL (siehe README). Fehlt auch Origin, ist es ein Skript oder,
+  // ohne https, eine GET-Anfrage aus einer beliebigen Seite (etwa ein
+  // eingebettetes Bild). Die lässt sich hier nicht erkennen; deshalb zählen
+  // die Grenzen der Anmelde-Routen nur POST (app.js).
   if (!origin) return true
   return isFrontend || (hostOf(origin) !== null && hostOf(origin) === req.get('host'))
 }

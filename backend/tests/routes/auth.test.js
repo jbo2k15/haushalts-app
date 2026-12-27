@@ -606,9 +606,68 @@ describe('Herkunftsprüfung an /refresh und /logout', () => {
     expect(other.status).toBe(403)
   })
 
-  it('prüft nur die zwei Cookie-Routen: Anmelden von einer anderen Herkunft bleibt Sache von CORS', async () => {
-    await createUser({ email: 'herkunft2@test.com' })
-    const res = await request(app).post('/api/auth/login').set({ 'Sec-Fetch-Site': 'cross-site', Origin: NEIGHBOUR }).send({ email: 'herkunft2@test.com', password: 'Test1234!x' })
+  // Die Grenze der Prüfung: Sie gilt für /api/auth (siehe nächster Block).
+  // Alle übrigen Routen brauchen ein Token im Authorization-Kopf, das eine
+  // fremde Seite nicht hat; dort bleibt eine andere Herkunft Sache von CORS.
+  it('prüft nichts außerhalb von /api/auth', async () => {
+    const res = await request(app).get('/api/health').set({ 'Sec-Fetch-Site': 'cross-site', Origin: NEIGHBOUR })
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('Herkunftsprüfung vor allen Routen unter /api/auth', () => {
+  const FOREIGN = { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://boese.example.org' }
+  const NEIGHBOUR = { 'Sec-Fetch-Site': 'same-site', Origin: 'https://nachbar.example.com' }
+
+  it.each([
+    ['post', '/api/auth/login'],
+    ['post', '/api/auth/register'],
+    ['post', '/api/auth/forgot-password'],
+    ['post', '/api/auth/reset-password'],
+    ['post', '/api/auth/change-password'],
+    ['get', '/api/auth/me'],
+    ['get', '/api/auth/config'],
+  ])('%s %s lehnt fremde Seite und Nachbar-Subdomain mit 403 ab', async (method, path) => {
+    for (const headers of [FOREIGN, NEIGHBOUR]) {
+      const res = await request(app)[method](path).set(headers).send({})
+      expect(res.status).toBe(403)
+      expect(res.body.error).toBe('Diese Anfrage kommt nicht aus der App.')
+    }
+  })
+
+  it('eine fremde Seite kann mit richtigen Zugangsdaten nicht anmelden und bekommt kein Cookie', async () => {
+    await createUser({ email: 'fremdlogin@test.com' })
+    const res = await request(app).post('/api/auth/login').set(FOREIGN).send({ email: 'fremdlogin@test.com', password: 'Test1234!x' })
+    expect(res.status).toBe(403)
+    expect(res.headers['set-cookie']).toBeUndefined()
+    expect(await prisma.refreshToken.count()).toBe(0)
+  })
+
+  it('eine fremde Seite löst keine Rücksetz-Mail aus', async () => {
+    await createUser({ email: 'fremdreset@test.com' })
+    const res = await request(app).post('/api/auth/forgot-password').set(FOREIGN).send({ email: 'fremdreset@test.com' })
+    expect(res.status).toBe(403)
+    expect(await prisma.passwordResetToken.count()).toBe(0)
+  })
+
+  it.each([
+    ['die App selbst (same-origin)', { 'Sec-Fetch-Site': 'same-origin' }],
+    ['getrenntes Frontend unter FRONTEND_URL', { 'Sec-Fetch-Site': 'same-site', Origin: 'http://localhost:3000' }],
+    ['kein Browser: weder Sec-Fetch-Site noch Origin', {}],
+  ])('die Anmeldung geht weiter: %s', async (_label, headers) => {
+    await createUser({ email: 'eigenlogin@test.com' })
+    const res = await request(app).post('/api/auth/login').set(headers).send({ email: 'eigenlogin@test.com', password: 'Test1234!x' })
+    expect(res.status).toBe(200)
+    expect(res.body.token).toBeTruthy()
+  })
+
+  // Anmeldung im Heimnetz ohne https: Der Browser schickt dort kein
+  // Sec-Fetch-Site, aber Origin. Der Host der Seite ist der Host der Anfrage.
+  it('die Anmeldung geht weiter ohne Sec-Fetch-Site, wenn Origin der eigene Host ist', async () => {
+    await createUser({ email: 'heimnetz@test.com' })
+    const res = await request(app).post('/api/auth/login')
+      .set({ Host: 'haushalt.test', Origin: 'http://haushalt.test' })
+      .send({ email: 'heimnetz@test.com', password: 'Test1234!x' })
     expect(res.status).toBe(200)
   })
 })

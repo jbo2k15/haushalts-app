@@ -40,8 +40,18 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
   })
 
   // Sonst könnte eine beliebige Webseite den Browser eines Nutzers die Grenze
-  // aufbrauchen lassen, und die App zeigte bis zu 15 Minuten die Anmeldeseite.
-  it.each(['/api/auth/refresh', '/api/auth/logout'])('zählt abgelehnte Anfragen fremder Herkunft an %s nicht mit', async (path) => {
+  // aufbrauchen lassen: Die App zeigte bis zu 15 Minuten die Anmeldeseite, und
+  // niemand im Haushalt (eine gemeinsame IP) könnte sich anmelden oder sein
+  // Passwort zurücksetzen.
+  it.each([
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
+    '/api/auth/change-password',
+    '/api/auth/refresh',
+    '/api/auth/logout',
+  ])('zählt abgelehnte Anfragen fremder Herkunft an %s nicht mit', async (path) => {
     const limitedApp = createAppWithRateLimiting()
     for (let i = 0; i < 40; i++) {
       const res = await request(limitedApp).post(path).set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://fremd.example.org' })
@@ -49,6 +59,50 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
     }
     const own = await request(limitedApp).post(path).set('Sec-Fetch-Site', 'same-origin')
     expect(own.status).not.toBe(429)
+    expect(own.status).not.toBe(403)
+  })
+
+  // Gegenprobe: Jede Grenze gilt für echte Anfragen weiter, aus der App
+  // (same-origin) wie von einem Skript ohne Browser-Kopfzeilen, das die
+  // Herkunftsprüfung durchlässt.
+  const limits = [
+    ['/api/auth/login', 10],
+    ['/api/auth/register', 5],
+    ['/api/auth/forgot-password', 5],
+    ['/api/auth/reset-password', 5],
+    ['/api/auth/change-password', 5],
+    ['/api/auth/refresh', 30],
+    ['/api/auth/logout', 20],
+  ]
+  describe.each([
+    ['aus der App selbst', { 'Sec-Fetch-Site': 'same-origin' }],
+    ['ohne Browser-Kopfzeilen', {}],
+  ])('Grenze greift %s', (_label, headers) => {
+    it.each(limits)('%s lässt %i Anfragen durch und blockiert die nächste', async (path, max) => {
+      const limitedApp = createAppWithRateLimiting()
+      for (let i = 0; i < max; i++) {
+        expect((await request(limitedApp).post(path).set(headers).send({})).status).not.toBe(429)
+      }
+      expect((await request(limitedApp).post(path).set(headers).send({})).status).toBe(429)
+    })
+  })
+
+  // Ohne https schickt ein Browser bei einem eingebetteten Bild keine der
+  // Kopfzeilen, an denen die Herkunftsprüfung eine fremde Seite erkennt. Die
+  // Anmelde-Routen kennen nur POST; anderes darf ihre Grenze nicht aufbrauchen.
+  it.each(limits)('GET-Anfragen an %s zählen nicht auf die Grenze der Route', async (path, max) => {
+    const limitedApp = createAppWithRateLimiting()
+    for (let i = 0; i < max + 5; i++) {
+      expect((await request(limitedApp).get(path)).status).not.toBe(429)
+    }
+    expect((await request(limitedApp).post(path).send({})).status).not.toBe(429)
+  })
+
+  // Die allgemeine Grenze zählt solche Anfragen weiter mit.
+  it('GET-Anfragen an eine Anmelde-Route zählen auf die allgemeine Grenze', async () => {
+    const limitedApp = createAppWithRateLimiting()
+    const res = await request(limitedApp).get('/api/auth/login')
+    expect(Number(res.headers['ratelimit-remaining'])).toBe(1499)
   })
 
   it('lässt Anfragen an andere Routen durch, solange deren eigenes Limit nicht erreicht ist', async () => {
