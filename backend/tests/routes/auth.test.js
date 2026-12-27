@@ -606,12 +606,18 @@ describe('Herkunftsprüfung an /refresh und /logout', () => {
     expect(other.status).toBe(403)
   })
 
-  // Die Grenze der Prüfung: Sie gilt für /api/auth (siehe nächster Block).
-  // Alle übrigen Routen brauchen ein Token im Authorization-Kopf, das eine
-  // fremde Seite nicht hat; dort bleibt eine andere Herkunft Sache von CORS.
-  it('prüft nichts außerhalb von /api/auth', async () => {
-    const res = await request(app).get('/api/health').set({ 'Sec-Fetch-Site': 'cross-site', Origin: NEIGHBOUR })
-    expect(res.status).toBe(200)
+  // Außerhalb von /api/auth prüft seit 2026-12-27 requireOwnOriginForApi
+  // (tests/middleware/origin.test.js). Die übrigen Routen brauchen zwar ein
+  // Token im Authorization-Kopf, das eine fremde Seite nicht hat; ihre
+  // Anfragen zählten aber auf die allgemeine Anfragegrenze.
+  it('lehnt eine andere Herkunft auch außerhalb von /api/auth ab', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const res = await request(app).get('/api/health').set({ 'Sec-Fetch-Site': 'cross-site', Origin: NEIGHBOUR })
+      expect(res.status).toBe(403)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

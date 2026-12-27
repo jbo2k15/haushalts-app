@@ -77,7 +77,8 @@ Alle Werte in `.env` ausfüllen:
 | `JWT_SECRET` | Langer zufälliger String — `openssl rand -hex 32` |
 | `ADMIN_EMAIL` | E-Mail-Adresse des ersten Admin-Accounts |
 | `ADMIN_PASSWORD` | Initiales Admin-Passwort (min. 10 Zeichen, Groß-/Kleinbuchstaben, Zahl, Sonderzeichen) |
-| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`): die Adresse, unter der die App im Browser geöffnet wird. Ohne https auf einem anderen Port als 80 muss sie genau stimmen, sonst wird die Anmeldung abgelehnt. Ohne https bleibt man ohnehin nur bis zum Neuladen angemeldet, weil der Browser das Sitzungs-Cookie nur über https speichert |
+| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`): die Adresse, unter der die App im Browser geöffnet wird. Ohne https auf einem anderen Port als 80 muss sie genau stimmen, sonst werden die Anmeldung und jede Änderung abgelehnt (siehe „Herkunftsprüfung“). Ohne https bleibt man ohnehin nur bis zum Neuladen angemeldet, weil der Browser das Sitzungs-Cookie nur über https speichert |
+| `API_ORIGIN_CHECK` | Nur für den Notfall: `log` stellt die Herkunftsprüfung vor den Routen außerhalb von `/api/auth` auf „nur protokollieren“ (optional; ohne Angabe und mit jedem anderen Wert ist die Prüfung aktiv). Siehe „Herkunftsprüfung“ |
 | `SMTP_HOST` | SMTP-Server (z.B. `smtp.gmail.com`) |
 | `SMTP_PORT` | SMTP-Port (z.B. `587`) |
 | `SMTP_USER` | Absender-E-Mail-Adresse |
@@ -256,8 +257,22 @@ Der Workflow `.github/workflows/trivy.yml` scannt montags auf dem self-hosted Ru
    - Domain: `haushalt.meinedomain.de`
    - Service: `http://localhost:80`
 5. `FRONTEND_URL` in `.env` entsprechend setzen und Container neu starten
+6. Bei Cloudflare für die Domain „Always Use HTTPS“ einschalten (SSL/TLS → Edge Certificates), damit die App von außen nicht über `http://` erreichbar ist (siehe „Herkunftsprüfung“)
 
 Echte Client-IP: Läuft `cloudflared` auf dem Docker-Host (oder in einem Docker-Netz), übernimmt nginx die Besucher-IP aus dem Header `CF-Connecting-IP` (`set_real_ip_from 172.16.0.0/12` in `frontend/nginx.conf`). Rate-Limiting und Login-Protokoll arbeiten dadurch pro echter IP. Läuft der Tunnel auf einer anderen Maschine im LAN, muss deren Adresse dort zusätzlich eingetragen werden — sonst greift das Rate-Limit für alle Besucher gemeinsam.
+
+---
+
+## Herkunftsprüfung
+
+Die App nimmt unter `/api` nur Anfragen an, die laut Browser von ihr selbst kommen (Kopfzeilen `Sec-Fetch-Site` und `Origin`). Eine fremde Webseite oder eine andere Subdomain derselben Domain bekommt `403` („Diese Anfrage kommt nicht aus der App.“). So kann eine fremde Seite keine Anmeldung auslösen, und Anfragen, die sie selbst an die App schickt, brauchen die Anfragegrenzen nicht auf (die zählen je IP und damit für den ganzen Haushalt): Abgelehntes zählt nicht mit. Das gilt über https; was die Prüfung nicht abdeckt, steht in der Liste.
+
+- **Wer durchkommt:** die App selbst, die unter `FRONTEND_URL` eingetragene Adresse und alles, was ohne Browser anfragt (Familien-Display über Home Assistant, Überwachung, `scripts/smoke-test.sh`). Solche Anfragen schicken keine der beiden Kopfzeilen; für sie gelten die Anfragegrenzen wie bisher.
+- **Ohne https** schicken Browser `Sec-Fetch-Site` nicht. Dort entscheidet `Origin`, das Browser nur bei Änderungen mitschicken; lesende Anfragen einer fremden Seite (etwa eingebettete Bilder) erkennt die Prüfung dann nicht, sie laufen durch und zählen mit. Das betrifft die Adresse im Heimnetz und ebenso eine öffentliche Adresse, die auch `http://` annimmt. Für die öffentliche Adresse deshalb bei Cloudflare „Always Use HTTPS“ einschalten (SSL/TLS → Edge Certificates). Browser, die die App schon einmal über https geöffnet haben, wechseln wegen HSTS von selbst auf https.
+- **Nicht abgedeckt:** Eine fremde Seite kann die App selbst in einem Fenster öffnen und immer wieder neu laden lassen. Die Anfragen, die die App dabei stellt (darunter die Sitzungserneuerung, 30 in 15 Minuten), sind ihre eigenen und zählen. Danach landet, wer die App in dieser Viertelstunde neu lädt, auf der Anmeldeseite.
+- **Im Log** steht je abgelehnter Kombination aus Methode, Bereich und Herkunft höchstens eine Zeile pro Stunde: `docker compose logs backend | grep HERKUNFT`. Adressen, die es nicht gibt, stehen gemeinsam als `/api/(andere)` darin. Mehr als 200 Kombinationen je Stunde werden nicht gemeldet; ist die Obergrenze erreicht, steht das einmal im Log, und eine fehlende Zeile heißt dann nicht, dass nichts abgelehnt wurde.
+
+**Rücksprung:** Sperrt die Prüfung ein echtes Gerät aus, in `.env` `API_ORIGIN_CHECK=log` setzen und das Backend neu starten (`docker compose up -d backend`). Die Routen außerhalb von `/api/auth` lassen dann wieder alles durch und schreiben nur die Zeile ins Log („nur protokolliert“ statt „abgelehnt“); an ihr lässt sich ablesen, welche Anfrage betroffen war (Methode, Bereich und Herkunft, nicht die genaue Adresse). Die Prüfung vor `/api/auth` (Anmelden, Sitzung erneuern, Passwort) bleibt dabei aktiv. Zum Wiedereinschalten die Zeile entfernen und das Backend neu starten.
 
 ---
 
@@ -267,7 +282,7 @@ Ein Wanddisplay (z. B. ein Home-Assistant-Dashboard) greift über `/api/display`
 
 1. In `.env` `DISPLAY_API_ENABLED=true` setzen und den Backend-Container neu starten.
 2. In der App unter **Verwaltung → Anbindungen → Familien-Display** einen Display-Schlüssel anlegen. Der Schlüssel (beginnt mit `hd_`) wird nur einmal angezeigt; gespeichert wird nur sein Hash.
-3. Das Display ruft die App **direkt im Heimnetz** auf (z. B. `http://<server>/api/display/overview`) und schickt den Schlüssel als `Authorization: Bearer hd_…`. Über die öffentliche Adresse (Cloudflare) wird der Zugang abgewiesen, auch mit gültigem Schlüssel — es sei denn, `DISPLAY_API_ALLOW_PROXIED=true` ist gesetzt.
+3. Das Display ruft die App **direkt im Heimnetz** auf (z. B. `http://<server>/api/display/overview`) und schickt den Schlüssel als `Authorization: Bearer hd_…`. Über die öffentliche Adresse (Cloudflare) wird der Zugang abgewiesen, auch mit gültigem Schlüssel — es sei denn, `DISPLAY_API_ALLOW_PROXIED=true` ist gesetzt. Der Aufruf muss ohne Browser geschehen (z. B. als REST-Sensor und REST-Befehl in Home Assistant): Eine Webseite auf einer anderen Adresse wird von der Herkunftsprüfung abgewiesen und käme wegen CORS ohnehin nicht an die Antwort.
 
 | Endpunkt | Zweck |
 |---|---|
