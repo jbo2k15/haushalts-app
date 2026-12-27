@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import request from 'supertest'
 import { createApp } from '../../src/app.js'
 
@@ -103,6 +103,61 @@ describe('Rate limiting (nur aktiv außerhalb von NODE_ENV=test)', () => {
     const limitedApp = createAppWithRateLimiting()
     const res = await request(limitedApp).get('/api/auth/login')
     expect(Number(res.headers['ratelimit-remaining'])).toBe(1499)
+  })
+
+  // Die allgemeine Grenze gilt für den ganzen Haushalt (eine gemeinsame IP).
+  // Eine fremde Seite darf sie nicht aufbrauchen können: Was die
+  // Herkunftsprüfung vor /api ablehnt, zählt nicht mit.
+  it.each([
+    ['get', '/api/health'],
+    ['get', '/api/tasks'],
+    ['post', '/api/tasks'],
+    ['get', '/api/display/overview'],
+    ['get', '/api/gibt-es-nicht'],
+  ])('zählt abgelehnte Anfragen fremder Herkunft an %s %s nicht auf die allgemeine Grenze', async (method, path) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const limitedApp = createAppWithRateLimiting()
+      for (let i = 0; i < 40; i++) {
+        const res = await request(limitedApp)[method](path).set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://fremd.example.org' }).send({})
+        expect(res.status).toBe(403)
+        expect(res.headers['ratelimit-remaining']).toBeUndefined()
+      }
+      const own = await request(limitedApp).get('/api/health').set('Sec-Fetch-Site', 'same-origin')
+      expect(own.status).toBe(200)
+      expect(Number(own.headers['ratelimit-remaining'])).toBe(1499)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  // Gegenprobe: Die allgemeine Grenze zählt echte Anfragen weiter, aus der App
+  // wie von einem Skript ohne Browser-Kopfzeilen.
+  it.each([
+    ['aus der App selbst', { 'Sec-Fetch-Site': 'same-origin' }],
+    ['ohne Browser-Kopfzeilen', {}],
+  ])('die allgemeine Grenze zählt Anfragen %s', async (_label, headers) => {
+    const limitedApp = createAppWithRateLimiting()
+    const first = await request(limitedApp).get('/api/health').set(headers)
+    const second = await request(limitedApp).get('/api/health').set(headers)
+    expect(Number(first.headers['ratelimit-remaining'])).toBe(1499)
+    expect(Number(second.headers['ratelimit-remaining'])).toBe(1498)
+  })
+
+  // Rücksprung (API_ORIGIN_CHECK=log): Verhalten wie vor der Prüfung, fremde
+  // Anfragen laufen durch und zählen mit.
+  it('zählt fremde Anfragen mit, solange die Prüfung nur protokolliert', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    process.env.API_ORIGIN_CHECK = 'log'
+    try {
+      const limitedApp = createAppWithRateLimiting()
+      const foreign = await request(limitedApp).get('/api/health').set({ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://fremd.example.org' })
+      expect(foreign.status).toBe(200)
+      expect(Number(foreign.headers['ratelimit-remaining'])).toBe(1499)
+    } finally {
+      delete process.env.API_ORIGIN_CHECK
+      warn.mockRestore()
+    }
   })
 
   it('lässt Anfragen an andere Routen durch, solange deren eigenes Limit nicht erreicht ist', async () => {

@@ -3,7 +3,7 @@ import cors from 'cors'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import authRoutes from './routes/auth.js'
-import { requireOwnOrigin } from './middleware/origin.js'
+import { requireOwnOrigin, requireOwnOriginForApi } from './middleware/origin.js'
 import taskRoutes from './routes/tasks.js'
 import userRoutes from './routes/users.js'
 import releaseNotesRoutes from './routes/release-notes.js'
@@ -64,6 +64,12 @@ export function createApp() {
   // steht die Prüfung zusätzlich an den Routen selbst (routes/auth.js), weil
   // dort das Cookie gelesen wird und das nicht von dieser Zeile abhängen soll.
   app.use('/api/auth', requireOwnOrigin)
+  // Dieselbe Prüfung vor allen übrigen Routen, damit eine fremde Seite auch
+  // die allgemeine Grenze unten nicht aufbrauchen kann. Getrennt von der Zeile
+  // darüber, weil sie sich mit API_ORIGIN_CHECK=log auf "nur protokollieren"
+  // stellen lässt (Rücksprung, siehe middleware/origin.js); die Prüfung vor
+  // /api/auth bleibt davon unberührt.
+  app.use('/api', requireOwnOriginForApi)
 
   // Rate limiting — disabled in tests to avoid interference
   if (process.env.NODE_ENV !== 'test') {

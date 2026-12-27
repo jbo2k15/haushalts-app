@@ -77,7 +77,8 @@ Alle Werte in `.env` ausfüllen:
 | `JWT_SECRET` | Langer zufälliger String — `openssl rand -hex 32` |
 | `ADMIN_EMAIL` | E-Mail-Adresse des ersten Admin-Accounts |
 | `ADMIN_PASSWORD` | Initiales Admin-Passwort (min. 10 Zeichen, Groß-/Kleinbuchstaben, Zahl, Sonderzeichen) |
-| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`): die Adresse, unter der die App im Browser geöffnet wird. Ohne https auf einem anderen Port als 80 muss sie genau stimmen, sonst wird die Anmeldung abgelehnt. Ohne https bleibt man ohnehin nur bis zum Neuladen angemeldet, weil der Browser das Sitzungs-Cookie nur über https speichert |
+| `FRONTEND_URL` | Deine Domain (z.B. `https://haushalt.meinedomain.de`): die Adresse, unter der die App im Browser geöffnet wird. Ohne https auf einem anderen Port als 80 muss sie genau stimmen, sonst werden die Anmeldung und jede Änderung abgelehnt (siehe „Herkunftsprüfung“). Ohne https bleibt man ohnehin nur bis zum Neuladen angemeldet, weil der Browser das Sitzungs-Cookie nur über https speichert |
+| `API_ORIGIN_CHECK` | Nur für den Notfall: `log` stellt die Herkunftsprüfung vor den Routen außerhalb von `/api/auth` auf „nur protokollieren“ (optional; ohne Angabe und mit jedem anderen Wert ist die Prüfung aktiv). Siehe „Herkunftsprüfung“ |
 | `SMTP_HOST` | SMTP-Server (z.B. `smtp.gmail.com`) |
 | `SMTP_PORT` | SMTP-Port (z.B. `587`) |
 | `SMTP_USER` | Absender-E-Mail-Adresse |
@@ -261,13 +262,25 @@ Echte Client-IP: Läuft `cloudflared` auf dem Docker-Host (oder in einem Docker-
 
 ---
 
+## Herkunftsprüfung
+
+Die App nimmt unter `/api` nur Anfragen an, die laut Browser von ihr selbst kommen (Kopfzeilen `Sec-Fetch-Site` und `Origin`). Eine fremde Webseite oder eine andere Subdomain derselben Domain bekommt `403` („Diese Anfrage kommt nicht aus der App.“). So kann eine fremde Seite weder eine Anmeldung auslösen noch die Anfragegrenzen aufbrauchen, die je IP und damit für den ganzen Haushalt zählen: Abgelehntes zählt nicht mit.
+
+- **Wer durchkommt:** die App selbst, die unter `FRONTEND_URL` eingetragene Adresse und alles, was ohne Browser anfragt (Familien-Display über Home Assistant, Überwachung, `scripts/smoke-test.sh`). Solche Anfragen schicken keine der beiden Kopfzeilen; für sie gelten die Anfragegrenzen wie bisher.
+- **Im Heimnetz ohne https** schicken Browser `Sec-Fetch-Site` nicht. Dort entscheidet `Origin`, das Browser nur bei Änderungen mitschicken; lesende Anfragen einer fremden Seite an die Adresse im Heimnetz erkennt die Prüfung deshalb nicht.
+- **Im Log** steht je abgelehnter Kombination aus Methode, Bereich und Herkunft höchstens eine Zeile pro Stunde: `docker compose logs backend | grep HERKUNFT`.
+
+**Rücksprung:** Sperrt die Prüfung ein echtes Gerät aus, in `.env` `API_ORIGIN_CHECK=log` setzen und das Backend neu starten (`docker compose up -d backend`). Die Routen außerhalb von `/api/auth` lassen dann wieder alles durch und schreiben nur die Zeile ins Log („nur protokolliert“ statt „abgelehnt“); an ihr lässt sich ablesen, welche Anfrage betroffen war. Die Prüfung vor `/api/auth` (Anmelden, Sitzung erneuern, Passwort) bleibt dabei aktiv. Zum Wiedereinschalten die Zeile entfernen und das Backend neu starten.
+
+---
+
 ## Familien-Display anbinden
 
 Ein Wanddisplay (z. B. ein Home-Assistant-Dashboard) greift über `/api/display` auf die App zu — mit einem eigenen Schlüssel, getrennt von den Nutzerkonten.
 
 1. In `.env` `DISPLAY_API_ENABLED=true` setzen und den Backend-Container neu starten.
 2. In der App unter **Verwaltung → Anbindungen → Familien-Display** einen Display-Schlüssel anlegen. Der Schlüssel (beginnt mit `hd_`) wird nur einmal angezeigt; gespeichert wird nur sein Hash.
-3. Das Display ruft die App **direkt im Heimnetz** auf (z. B. `http://<server>/api/display/overview`) und schickt den Schlüssel als `Authorization: Bearer hd_…`. Über die öffentliche Adresse (Cloudflare) wird der Zugang abgewiesen, auch mit gültigem Schlüssel — es sei denn, `DISPLAY_API_ALLOW_PROXIED=true` ist gesetzt.
+3. Das Display ruft die App **direkt im Heimnetz** auf (z. B. `http://<server>/api/display/overview`) und schickt den Schlüssel als `Authorization: Bearer hd_…`. Über die öffentliche Adresse (Cloudflare) wird der Zugang abgewiesen, auch mit gültigem Schlüssel — es sei denn, `DISPLAY_API_ALLOW_PROXIED=true` ist gesetzt. Der Aufruf muss ohne Browser geschehen (z. B. als REST-Sensor und REST-Befehl in Home Assistant): Eine Webseite auf einer anderen Adresse wird von der Herkunftsprüfung abgewiesen und käme wegen CORS ohnehin nicht an die Antwort.
 
 | Endpunkt | Zweck |
 |---|---|
