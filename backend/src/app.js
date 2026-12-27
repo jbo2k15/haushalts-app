@@ -160,8 +160,12 @@ export function createApp() {
   // wird nicht gebraucht, muss aber dastehen.
   app.use((err, req, res, _next) => {
     const status = err.status || err.statusCode || 500
-    // Konstanter Format-String: req.path darf keine %-Platzhalter einschleusen.
-    if (status >= 500) console.error('%s %s →', req.method, req.path, err.message)
+    // Fester erster Text ohne Platzhalter, die Werte der Anfrage folgen als
+    // eigene Argumente. Ein Format-String ("%s %s →") kam im Betrieb
+    // unausgefüllt im Log an: index.js setzt vor jede Zeile die Uhrzeit, der
+    // Format-String stand dadurch nicht mehr an erster Stelle. So löst auch
+    // ein "%" im Pfad nichts aus, mit und ohne Uhrzeit davor.
+    if (status >= 500) console.error('Serverfehler:', req.method, req.path, '→', err.message)
     // Body-Parser-/Framework-Fehler (kaputtes JSON, zu großer Body, …) tragen
     // ein err.type und würden sonst interne Meldungen wie "Unexpected token o
     // in JSON at position 1" nach außen geben. Für die geben wir eine generische

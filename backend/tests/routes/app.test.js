@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import request from 'supertest'
 import http from 'http'
+import { format } from 'util'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import prisma from '../../src/lib/prisma.js'
@@ -61,6 +62,46 @@ describe('Fehlerbehandlung', () => {
     expect(res.body.error).toBe('Ungültige Anfrage')
     // Interne Parser-Meldung darf nicht durchsickern.
     expect(res.body.error).not.toMatch(/JSON|token|position/i)
+  })
+})
+
+// Ein unerwarteter Fehler: nach außen nur eine allgemeine Meldung, im Log
+// Methode, Pfad und Ursache. Die Zeile stand im Betrieb als "%s %s →" im Log,
+// weil index.js vor jede Zeile die Uhrzeit setzt und ein Format-String dann
+// nicht mehr an erster Stelle steht. Der Test stellt beides nach.
+describe('Unerwarteter Serverfehler (500)', () => {
+  async function provoke(path) {
+    const user = await createUser()
+    const failing = vi.spyOn(prisma.task, 'findMany').mockRejectedValue(new Error('Datenbank weg (Probe)'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const res = await request(app).get(path).set(authHeader(user.id))
+      return { res, calls: error.mock.calls }
+    } finally {
+      failing.mockRestore()
+      error.mockRestore()
+    }
+  }
+
+  it('antwortet mit 500 und einer allgemeinen Meldung ohne die Ursache', async () => {
+    const { res } = await provoke('/api/tasks')
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'Interner Serverfehler' })
+    expect(JSON.stringify(res.body)).not.toContain('Datenbank weg')
+  })
+
+  it('schreibt Methode, Pfad und Ursache lesbar ins Log, mit und ohne Uhrzeit davor', async () => {
+    const { calls } = await provoke('/api/tasks')
+    expect(calls).toHaveLength(1)
+    // So schreibt es console.error ohne die Uhrzeit (Tests, Skripte) ...
+    expect(format(...calls[0])).toBe('Serverfehler: GET /api/tasks → Datenbank weg (Probe)')
+    // ... und so im Betrieb, wo index.js die Uhrzeit als erstes Argument davorsetzt.
+    expect(format('[12:00:00.000]', ...calls[0])).toBe('[12:00:00.000] Serverfehler: GET /api/tasks → Datenbank weg (Probe)')
+  })
+
+  it('schreibt den Pfad ohne Abfragezeichenkette', async () => {
+    const { calls } = await provoke('/api/tasks?geheim=abc')
+    expect(format(...calls[0])).not.toContain('geheim')
   })
 })
 
