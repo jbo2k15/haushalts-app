@@ -7,6 +7,12 @@ import { login, EMAIL, PASSWORD } from './helpers.js'
 // Sitzung. Früher landete man dann auf der Anmeldeseite. Jetzt steht ein
 // Hinweis da, und die App versucht es von selbst wieder.
 
+// Die Tests fangen Anfragen der Seite ab (page.route). Steuert der Service
+// Worker die Seite schon, laufen Anfragen über ihn, und Playwright fängt sie
+// dann nicht zuverlässig ab: Der Test sähe gelegentlich die echte Antwort.
+// Der Service Worker spielt für das Geprüfte keine Rolle und bleibt hier aus.
+test.use({ serviceWorkers: 'block' })
+
 const badGateway = { status: 502, contentType: 'text/html', body: '<html><body>502 Bad Gateway</body></html>' }
 const hint = page => page.getByRole('heading', { name: 'Server nicht erreichbar' })
 const home = page => page.locator('[data-testid="nav-home"]')

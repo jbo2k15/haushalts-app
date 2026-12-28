@@ -7,6 +7,12 @@ import { login, EMAIL, PASSWORD } from './helpers.js'
 // von selbst weiter. Die 429 wird hier nachgestellt, weil die Grenzen im
 // Testbetrieb aus sind.
 
+// Die Tests fangen Anfragen der Seite ab (page.route). Steuert der Service
+// Worker die Seite schon, laufen Anfragen über ihn, und Playwright fängt sie
+// dann nicht zuverlässig ab: Der Test sähe gelegentlich die echte Antwort.
+// Der Service Worker spielt für das Geprüfte keine Rolle und bleibt hier aus.
+test.use({ serviceWorkers: 'block' })
+
 const pausedBody = JSON.stringify({ error: 'Zu viele Anfragen. Bitte warte 15 Minuten.' })
 
 // Beantwortet die nächsten `times` Erneuerungen mit 429, alle weiteren echt.
