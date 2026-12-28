@@ -30,6 +30,8 @@ test('zeigt beim Laden einen Hinweis statt der Anmeldeseite und macht von selbst
   await expect(hint(page)).toBeVisible()
   await expect(page.getByRole('status')).toContainText('Warst du angemeldet, bleibst du es.')
   await expect(page.getByRole('status')).toContainText('Gleich geht es von selbst weiter.')
+  // Beim Laden war nichts unterwegs, das verloren gehen könnte.
+  await expect(page.getByRole('status')).not.toContainText('Hast du gerade etwas geändert')
   await expect(page).toHaveURL('/')
   await expect(page).toHaveTitle('Einen Moment bitte – Haushalt')
   // Die Navigation führt während der Pause nirgendwohin und fehlt deshalb.
@@ -90,6 +92,8 @@ test('zeigt den Hinweis auch, wenn die Pause mitten in der Nutzung eintritt', as
   await expect(page).toHaveTitle('Einen Moment bitte – Haushalt')
   // Die Ansicht, die den Fokus hatte, ist weg; er steht jetzt auf dem Hinweis.
   await expect(hint(page)).toBeFocused()
+  // Was gerade unterwegs war, holt die App nicht nach; der Hinweis sagt das.
+  await expect(page.getByRole('status')).toContainText('Hast du gerade etwas geändert, sieh danach kurz nach, ob es gespeichert ist.')
 
   // Auch „Zurück“ ändert nichts daran, was zu sehen ist, also auch nicht den Titel.
   await page.goBack()
@@ -149,6 +153,29 @@ test('versucht es weiter, wenn der Wiederversuch am Netz scheitert', async ({ pa
   await expect(page.locator('[data-testid="nav-home"]')).toHaveAttribute('aria-current', 'page', { timeout: 30000 })
   await expect(hint(page)).toHaveCount(0)
   expect(seen).toBe(3)
+})
+
+// Nennt der Server keine Zeit, wartet die App eine Minute. Die Uhr des Browsers
+// wird hier gestellt, damit der Test nicht selbst eine Minute dauert.
+test('wartet eine Minute, wenn der Server keine Zeit nennt', async ({ page }) => {
+  await login(page)
+  let seen = 0
+  await page.route('**/api/auth/refresh', route => {
+    seen += 1
+    if (seen > 1) return route.continue()
+    return route.fulfill({ status: 429, contentType: 'application/json', body: pausedBody })
+  })
+  await page.clock.install()
+  await page.goto('/')
+  await expect(hint(page)).toBeVisible()
+
+  await page.clock.fastForward(55 * 1000)
+  await expect(hint(page)).toBeVisible()
+  expect(seen).toBe(1)
+
+  await page.clock.fastForward(10 * 1000)
+  await expect(page.locator('[data-testid="nav-home"]')).toHaveAttribute('aria-current', 'page')
+  expect(seen).toBe(2)
 })
 
 // Stellt jemand die Geräteuhr zurück, darf die Pause nicht länger dauern als

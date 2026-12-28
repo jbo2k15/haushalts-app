@@ -11,10 +11,12 @@ const RETRY_LONGEST_MS = 60 * 1000
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
-  // `{ retryAt }`, solange der Server die Sitzungserneuerung nicht annimmt
-  // (Anfragegrenze, siehe api/client.js), sonst null. Bewusst ein Objekt: Jedes
-  // Ergebnis setzt ein neues, damit der Wiederversuch auch dann neu geplant
-  // wird, wenn die Zeit dieselbe geblieben ist.
+  // `{ retryAt, reason }`, solange offen ist, ob eine Sitzung besteht, sonst
+  // null. `reason` ist 'limit' (der Server nimmt die Sitzungserneuerung wegen
+  // der Anfragegrenze gerade nicht an, siehe api/client.js) oder 'unreachable'
+  // (der Server war beim Öffnen der App nicht zu erreichen). Bewusst ein
+  // Objekt: Jedes Ergebnis setzt ein neues, damit der Wiederversuch auch dann
+  // neu geplant wird, wenn die Zeit dieselbe geblieben ist.
   const [pause, setPause] = useState(null)
   const failures = useRef(0)
 
@@ -23,7 +25,7 @@ export function AuthProvider({ children }) {
     // Inzwischen an- oder abgemeldet: Das Ergebnis gehört zur alten Sitzung.
     if (data?.superseded) return
     if (data?.paused) {
-      setPause({ retryAt: data.retryAt })
+      setPause({ retryAt: data.retryAt, reason: 'limit' })
       return
     }
     setPause(null)
@@ -35,27 +37,37 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // Scheitert schon der erste Versuch am Netz oder an einem Serverfehler, ist
+  // niemand abgemeldet: Die App weiß es nur nicht. Statt der Anmeldeseite, auf
+  // der ohne Server auch nichts ginge, steht dann ein Hinweis, und die App
+  // versucht es von selbst wieder.
   useEffect(() => {
-    restoreSession().catch(() => {}).finally(() => setLoading(false))
+    restoreSession()
+      .catch(() => {
+        failures.current = 1
+        setPause({ retryAt: Date.now() + RETRY_FIRST_MS, reason: 'unreachable' })
+      })
+      .finally(() => setLoading(false))
   }, [restoreSession])
 
   // Die Pause kann auch mitten in der Nutzung eintreten (Token abgelaufen,
   // Erneuerung an der Grenze); dann meldet sie der API-Client.
   useEffect(() => {
-    const onPaused = e => setPause({ retryAt: e.detail.retryAt })
+    const onPaused = e => setPause({ retryAt: e.detail.retryAt, reason: 'limit' })
     window.addEventListener(SESSION_PAUSED_EVENT, onPaused)
     return () => window.removeEventListener(SESSION_PAUSED_EVENT, onPaused)
   }, [])
 
-  // Scheitert der Wiederversuch am Netz, gibt es kein Ergebnis und damit keine
-  // neue Zeit. Ohne eigenen neuen Anlauf bliebe der Hinweis für immer stehen.
+  // Scheitert der Wiederversuch am Netz oder an einem Serverfehler, gibt es
+  // kein Ergebnis und damit keine neue Zeit. Ohne eigenen neuen Anlauf bliebe
+  // der Hinweis für immer stehen. Der Grund des Hinweises bleibt, wie er war.
   const retry = useCallback(() => {
-    restoreSession().then(
+    return restoreSession().then(
       () => { failures.current = 0 },
       () => {
         failures.current += 1
         const wait = Math.min(RETRY_FIRST_MS * 2 ** (failures.current - 1), RETRY_LONGEST_MS)
-        setPause(current => (current === null ? null : { retryAt: Date.now() + wait }))
+        setPause(current => (current === null ? null : { ...current, retryAt: Date.now() + wait }))
       },
     )
   }, [restoreSession])
@@ -95,7 +107,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, loading, pausedUntil: pause?.retryAt ?? null }}>
+    <AuthContext.Provider value={{ user, setUser, login, logout, loading, pausedUntil: pause?.retryAt ?? null, pauseReason: pause?.reason ?? null, retrySession: retry }}>
       {children}
     </AuthContext.Provider>
   )

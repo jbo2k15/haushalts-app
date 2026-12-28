@@ -604,10 +604,43 @@ test('Hinweis bei pausierter Sitzung ist frei von axe-Verstößen und per Tastat
   await expect(page).toHaveURL('/login')
 })
 
+// Hinweis, wenn der Server beim Öffnen der App nicht zu erreichen ist: gleiche
+// Stelle, anderer Text und ein Knopf, der es sofort noch einmal versucht. Das
+// Verhalten prüft session-unreachable.spec.js.
+async function showServerUnreachable(page) {
+  await login(page)
+  await page.route('**/api/auth/refresh', route => route.abort('internetdisconnected'))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Server nicht erreichbar' })).toBeVisible()
+}
+
+test('Hinweis bei nicht erreichbarem Server ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await showServerUnreachable(page)
+  expect(await auditViolations(page)).toEqual([])
+  await expect(page).toHaveTitle('Server nicht erreichbar – Haushalt')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const button = page.getByRole('button', { name: 'Erneut versuchen' })
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+  expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  // Der Versuch scheitert hier weiter; der Hinweis sagt das, der Fokus bleibt.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('status')).toContainText('Noch keine Verbindung.')
+  await expect(button).toBeFocused()
+  expect(await auditViolations(page)).toEqual([])
+})
+
 // Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben
 // und damit andere Kontraste.
 test.describe('dunkles Design', () => {
   test.use({ colorScheme: 'dark' })
+
+  test('Hinweis bei nicht erreichbarem Server ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+    await showServerUnreachable(page)
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    expect(await auditViolations(page)).toEqual([])
+  })
 
   test('Hinweis bei pausierter Sitzung ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
     await showSessionPaused(page)

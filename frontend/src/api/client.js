@@ -29,6 +29,7 @@ export function getAccessToken() {
 // Anmeldeseite zu springen. Bis dahin fragt sie auch nicht weiter nach; jede
 // Anfrage in der Pause wäre vergeblich.
 export const SESSION_PAUSED_EVENT = 'haushalt:session-paused'
+const UNREACHABLE_MESSAGE = 'Der Server ist gerade nicht erreichbar.'
 const PAUSE_FALLBACK_MS = 60 * 1000
 const PAUSE_MIN_MS = 5 * 1000
 export const PAUSE_MAX_MS = 15 * 60 * 1000 // länger läuft keine Grenze des Servers
@@ -64,6 +65,11 @@ function announcePause() {
 // Rückgabe: die Daten der Sitzung, `false` (keine gültige Sitzung),
 // `{ paused: true, retryAt }` (Server nimmt gerade keine Erneuerung an) oder
 // `{ superseded: true }` (inzwischen hat sich jemand an- oder abgemeldet).
+// Wirft, wenn der Server nicht antwortet (Netz weg) oder mit einem
+// Serverfehler antwortet (etwa 502, solange ein Deploy läuft). Beides sagt
+// nichts darüber, ob die Sitzung besteht; "keine Sitzung" ist nur die klare
+// Absage des Servers. Sonst landete auf der Anmeldeseite, wer die App im
+// Funkloch oder während eines Deploys öffnet.
 async function doRefresh() {
   if (pauseRemaining() > 0) return announcePause()
   const epoch = sessionEpoch
@@ -75,6 +81,7 @@ async function doRefresh() {
     startPause(res)
     return announcePause()
   }
+  if (res.status >= 500) throw new Error(UNREACHABLE_MESSAGE)
   pauseWallEnd = 0
   pauseMonoEnd = 0
   if (!res.ok) { accessToken = null; return false }

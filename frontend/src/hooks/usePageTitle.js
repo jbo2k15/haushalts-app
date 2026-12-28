@@ -20,7 +20,7 @@ const TITLES = {
 // Sitzung (components/SessionPaused.jsx); alle anderen Routen in App.jsx
 // laufen über ProtectedRoute.
 const PUBLIC = ['/login', '/register', '/forgot-password', '/reset-password']
-const PAUSED_TITLE = 'Einen Moment bitte'
+const PAUSED_TITLES = { limit: 'Einen Moment bitte', unreachable: 'Server nicht erreichbar' }
 
 // Eigener Seitentitel je Ansicht (WCAG 2.4.2): Screenreader sagen ihn beim
 // Wechsel an, und in der Liste offener Fenster ist zu erkennen, wo man ist.
@@ -29,10 +29,10 @@ const PAUSED_TITLE = 'Einen Moment bitte'
 // im Hinweis selbst: Sonst überschriebe ihn der nächste Wechsel der Adresse.
 export function usePageTitle() {
   const { pathname } = useLocation()
-  const { loading, pausedUntil } = useAuth()
+  const { loading, pausedUntil, pauseReason } = useAuth()
   const paused = !loading && pausedUntil !== null && !PUBLIC.includes(pathname)
   useEffect(() => {
-    const page = paused ? PAUSED_TITLE : TITLES[pathname]
+    const page = paused ? PAUSED_TITLES[pauseReason] : TITLES[pathname]
     document.title = page ? `${page} – ${APP_NAME}` : APP_NAME
-  }, [pathname, paused])
+  }, [pathname, paused, pauseReason])
 }
