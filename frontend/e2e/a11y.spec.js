@@ -588,32 +588,111 @@ async function showSessionPaused(page) {
   await expect(page.getByRole('heading', { name: 'Einen Moment bitte' })).toBeVisible()
 }
 
-test('Hinweis bei pausierter Sitzung ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 })
-  await showSessionPaused(page)
-  expect(await auditViolations(page)).toEqual([])
-  await expect(page).toHaveTitle('Einen Moment bitte – Haushalt')
-  // Bei 360 px Breite scrollt nichts seitlich.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  // Der eine Knopf ist mit der Tastatur erreichbar und groß genug zum Antippen.
-  const button = page.getByRole('button', { name: 'Stattdessen neu anmelden' })
-  await page.keyboard.press('Tab')
-  await expect(button).toBeFocused()
-  expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL('/login')
+// Hinweis, wenn der Server beim Öffnen der App nicht zu erreichen ist: gleiche
+// Stelle, anderer Text und ein Knopf, der es sofort noch einmal versucht. Das
+// Verhalten prüft session-unreachable.spec.js.
+async function showServerUnreachable(page) {
+  await login(page)
+  await page.route('**/api/auth/refresh', route => route.abort('internetdisconnected'))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Server nicht erreichbar' })).toBeVisible()
+}
+
+// Ohne Service Worker, weil Playwright Anfragen sonst nicht zuverlässig
+// abfängt (siehe session-unreachable.spec.js).
+test.describe('Hinweise zur Sitzung', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('Hinweis bei pausierter Sitzung ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await showSessionPaused(page)
+    expect(await auditViolations(page)).toEqual([])
+    await expect(page).toHaveTitle('Einen Moment bitte – Haushalt')
+    // Bei 360 px Breite scrollt nichts seitlich.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    // Der eine Knopf ist mit der Tastatur erreichbar und groß genug zum Antippen.
+    const button = page.getByRole('button', { name: 'Stattdessen neu anmelden' })
+    await page.keyboard.press('Tab')
+    await expect(button).toBeFocused()
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/login')
+  })
+
+  test('Hinweis bei nicht erreichbarem Server ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await showServerUnreachable(page)
+    expect(await auditViolations(page)).toEqual([])
+    await expect(page).toHaveTitle('Server nicht erreichbar – Haushalt')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const button = page.getByRole('button', { name: 'Erneut versuchen' })
+    await page.keyboard.press('Tab')
+    await expect(button).toBeFocused()
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    // Der Versuch scheitert hier weiter; der Hinweis sagt das, der Fokus bleibt.
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status')).toContainText('Der Server ist noch nicht erreichbar.')
+    await expect(button).toBeFocused()
+    // Jetzt steht auch der zweite, ruhige Knopf da.
+    await expect(page.getByRole('button', { name: 'Zur Anmeldung' })).toBeVisible()
+    expect(await auditViolations(page)).toEqual([])
+  })
+
+  test.describe('dunkles Design', () => {
+    test.use({ colorScheme: 'dark' })
+
+    test('Hinweis bei pausierter Sitzung ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+      await showSessionPaused(page)
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+
+    test('Hinweis bei nicht erreichbarem Server ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+      await showServerUnreachable(page)
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+  })
+})
+
+// Vorrat, wenn schon das erste Laden scheitert: Meldung mit „Erneut versuchen“
+// in der Ansicht, die Navigation bleibt. Ohne Service Worker, weil Playwright
+// Anfragen sonst nicht zuverlässig abfängt (siehe session-unreachable.spec.js).
+async function showStorageUnreachable(page) {
+  await login(page)
+  await page.route('**/api/storage/locations', route => route.abort('internetdisconnected'))
+  await page.locator('[data-testid="nav-storage"]').click()
+  await expect(page.getByRole('heading', { name: 'Server nicht erreichbar' })).toBeVisible()
+}
+
+test.describe('Vorrat ohne Server', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('ist frei von axe-Verstößen und per Tastatur bedienbar', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await showStorageUnreachable(page)
+    expect(await auditViolations(page)).toEqual([])
+    const button = page.getByRole('button', { name: 'Erneut versuchen' })
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await button.focus()
+    await expect(button).toBeFocused()
+  })
+
+  test.describe('dunkles Design', () => {
+    test.use({ colorScheme: 'dark' })
+
+    test('ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+      await showStorageUnreachable(page)
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+  })
 })
 
 // Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben
 // und damit andere Kontraste.
 test.describe('dunkles Design', () => {
   test.use({ colorScheme: 'dark' })
-
-  test('Hinweis bei pausierter Sitzung ist im dunklen Design frei von axe-Verstößen', async ({ page }) => {
-    await showSessionPaused(page)
-    await expect(page.locator('html')).toHaveClass(/dark/)
-    expect(await auditViolations(page)).toEqual([])
-  })
 
   for (const [name, testId, url] of [
     ['Aufgaben', 'nav-home', '/'],
