@@ -626,8 +626,10 @@ test('Hinweis bei nicht erreichbarem Server ist frei von axe-Verstößen und per
   expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
   // Der Versuch scheitert hier weiter; der Hinweis sagt das, der Fokus bleibt.
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('status')).toContainText('Noch keine Verbindung.')
+  await expect(page.getByRole('status')).toContainText('Der Server ist noch nicht erreichbar.')
   await expect(button).toBeFocused()
+  // Jetzt steht auch der zweite, ruhige Knopf da.
+  await expect(page.getByRole('button', { name: 'Zur Anmeldung' })).toBeVisible()
   expect(await auditViolations(page)).toEqual([])
 })
 

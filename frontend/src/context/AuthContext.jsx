@@ -3,10 +3,10 @@ import { api, setAccessToken, clearAccessToken, refreshSession, SESSION_PAUSED_E
 
 const AuthContext = createContext(null)
 
-// Abstand der Wiederversuche, wenn die Erneuerung am Netz scheitert (Handy
-// wacht auf, WLAN steht noch nicht): erst kurz, dann seltener.
-const RETRY_FIRST_MS = 5 * 1000
-const RETRY_LONGEST_MS = 60 * 1000
+// Wann der nächste Versuch lohnt, sagt der API-Client (`retryAt` am Fehler).
+// Der Ersatzwert greift nur, wenn ein Fehler ohne diese Angabe ankommt.
+const RETRY_FALLBACK_MS = 5 * 1000
+const retryAtOf = err => err?.retryAt ?? Date.now() + RETRY_FALLBACK_MS
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -18,10 +18,13 @@ export function AuthProvider({ children }) {
   // Objekt: Jedes Ergebnis setzt ein neues, damit der Wiederversuch auch dann
   // neu geplant wird, wenn die Zeit dieselbe geblieben ist.
   const [pause, setPause] = useState(null)
-  const failures = useRef(0)
+  // Läuft gerade ein Wiederversuch? Der Hinweis sagt das, wenn es dauert;
+  // sonst wirkte er bei einer hängenden Verbindung wie eingefroren.
+  const [checking, setChecking] = useState(false)
+  const running = useRef(0)
 
-  const restoreSession = useCallback(async () => {
-    const data = await refreshSession()
+  const restoreSession = useCallback(async options => {
+    const data = await refreshSession(options)
     // Inzwischen an- oder abgemeldet: Das Ergebnis gehört zur alten Sitzung.
     if (data?.superseded) return
     if (data?.paused) {
@@ -43,10 +46,7 @@ export function AuthProvider({ children }) {
   // versucht es von selbst wieder.
   useEffect(() => {
     restoreSession()
-      .catch(() => {
-        failures.current = 1
-        setPause({ retryAt: Date.now() + RETRY_FIRST_MS, reason: 'unreachable' })
-      })
+      .catch(err => setPause({ retryAt: retryAtOf(err), reason: 'unreachable' }))
       .finally(() => setLoading(false))
   }, [restoreSession])
 
@@ -59,18 +59,23 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Scheitert der Wiederversuch am Netz oder an einem Serverfehler, gibt es
-  // kein Ergebnis und damit keine neue Zeit. Ohne eigenen neuen Anlauf bliebe
-  // der Hinweis für immer stehen. Der Grund des Hinweises bleibt, wie er war.
-  const retry = useCallback(() => {
-    return restoreSession().then(
-      () => { failures.current = 0 },
-      () => {
-        failures.current += 1
-        const wait = Math.min(RETRY_FIRST_MS * 2 ** (failures.current - 1), RETRY_LONGEST_MS)
-        setPause(current => (current === null ? null : { ...current, retryAt: Date.now() + wait }))
-      },
-    )
+  // kein Ergebnis. Ohne eigenen neuen Anlauf bliebe der Hinweis für immer
+  // stehen. Der Grund des Hinweises bleibt, wie er war.
+  const retry = useCallback(async options => {
+    running.current += 1
+    setChecking(true)
+    try {
+      await restoreSession(options)
+    } catch (err) {
+      setPause(current => (current === null ? null : { ...current, retryAt: retryAtOf(err) }))
+    } finally {
+      running.current -= 1
+      if (running.current === 0) setChecking(false)
+    }
   }, [restoreSession])
+
+  // Vom Knopf "Erneut versuchen": sofort, ohne den Abstand nach Fehlversuchen.
+  const retryNow = useCallback(() => retry({ force: true }), [retry])
 
   // Zur genannten Zeit von selbst weitermachen. Hängt die Erneuerung dann
   // immer noch, kommt ein neues Ergebnis, und der Effekt plant neu. Die
@@ -79,25 +84,28 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (pause === null) return
     const wait = Math.min(Math.max(pause.retryAt - Date.now(), 0), PAUSE_MAX_MS) + 500
-    const timer = setTimeout(retry, wait)
+    const timer = setTimeout(() => retry(), wait)
     // Im Hintergrund und im Ruhezustand laufen Timer verspätet oder gar nicht.
-    // Kommt die App nach vorn oder das Netz zurück, gleich nachsehen; läuft
-    // die Pause noch, kostet das keine Anfrage (api/client.js fragt dann nicht).
+    // Kommt die App nach vorn, gleich nachsehen; läuft die Wartezeit noch,
+    // kostet das keine Anfrage (api/client.js fragt dann nicht). Meldet das
+    // Gerät, dass das Netz zurück ist, lohnt der Versuch sofort.
     const onVisible = () => { if (document.visibilityState === 'visible') retry() }
     document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', retry)
+    window.addEventListener('online', retryNow)
     return () => {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('online', retry)
+      window.removeEventListener('online', retryNow)
     }
-  }, [pause, retry])
+  }, [pause, retry, retryNow])
 
   function login(token, userData) {
     setAccessToken(token)
     setUser(userData)
-    // Eine neue Anmeldung bringt ein frisches Token mit; gewartet wird nicht mehr.
+    // Eine neue Anmeldung bringt ein frisches Token mit; gewartet wird nicht mehr,
+    // auch nicht auf eine erste Sitzungserneuerung, die noch unterwegs ist.
     setPause(null)
+    setLoading(false)
   }
 
   async function logout() {
@@ -107,7 +115,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, setUser, login, logout, loading, pausedUntil: pause?.retryAt ?? null, pauseReason: pause?.reason ?? null, retrySession: retry }}>
+    <AuthContext.Provider value={{ user, setUser, login, logout, loading, pausedUntil: pause?.retryAt ?? null, pauseReason: pause?.reason ?? null, pauseChecking: checking, retrySession: retryNow }}>
       {children}
     </AuthContext.Provider>
   )

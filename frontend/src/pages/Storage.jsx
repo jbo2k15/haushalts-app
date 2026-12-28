@@ -9,6 +9,7 @@ import StorageLocationChips from '../components/storage/StorageLocationChips.jsx
 import ManageLocationsModal from '../components/storage/ManageLocationsModal.jsx'
 import ItemFormModal from '../components/storage/ItemFormModal.jsx'
 import Card from '../components/ui/Card.jsx'
+import Button from '../components/ui/Button.jsx'
 import SortBanner from '../components/ui/SortBanner.jsx'
 
 // Persönlicher, geräteweiser Anzeigemodus (wie Zoom-Stufe/Design) - keine
@@ -35,6 +36,8 @@ export default function Storage() {
   const [arranging, setArranging] = useState(false)
   const [modalTarget, setModalTarget] = useState(null) // { categoryId, item? }
   const [refreshKey, setRefreshKey] = useState(0)
+  // Schlägt schon das erste Laden fehl, stünde sonst für immer der Ladekreis da.
+  const [loadFailed, setLoadFailed] = useState(false)
 
   function selectLocation(id) {
     setActiveLocationId(id)
@@ -61,7 +64,12 @@ export default function Storage() {
     })
   }, [])
 
-  useEffect(() => { load() }, [load])
+  const firstLoad = useCallback(() => {
+    setLoadFailed(false)
+    load().catch(() => setLoadFailed(true))
+  }, [load])
+
+  useEffect(() => { firstLoad() }, [firstLoad])
 
   function setMode(mode) {
     setSortMode(mode)
@@ -115,6 +123,19 @@ export default function Storage() {
     if (!ok) return
     await api.delete(`/storage/locations/${location.id}`)
     await load()
+  }
+
+  if (!locations && loadFailed) {
+    return (
+      <div className="min-h-screen bg-surface">
+        <main className="flex flex-col items-center justify-center py-24 gap-4 text-center px-4">
+          <div className="text-4xl" aria-hidden="true">📡</div>
+          <h1 className="text-ink font-medium">Server nicht erreichbar</h1>
+          <p className="text-sm text-ink-faint">Bitte überprüfe deine Internetverbindung.</p>
+          <Button onClick={firstLoad} variant="primary" className="mt-2 min-h-11">Erneut versuchen</Button>
+        </main>
+      </div>
+    )
   }
 
   if (!locations) {

@@ -31,7 +31,7 @@ function PageFallback() {
 }
 
 function ProtectedRoute({ children, adminOnly = false }) {
-  const { user, loading, pausedUntil, pauseReason, retrySession } = useAuth()
+  const { user, loading, pausedUntil, pauseReason, pauseChecking, retrySession } = useAuth()
   if (loading) return <div className="flex items-center justify-center h-screen text-gray-400">Laden…</div>
   // Vor der Weiterleitung zur Anmeldung: Hängt die Sitzungserneuerung an der
   // Anfragegrenze oder ist der Server nicht zu erreichen, ist offen, ob jemand
@@ -40,7 +40,7 @@ function ProtectedRoute({ children, adminOnly = false }) {
   // zeigt sie in dieser Zeit nicht. `user` ist nur gesetzt, wenn die Pause
   // mitten in der Nutzung eintrat.
   if (pausedUntil !== null) {
-    return <SessionPaused until={pausedUntil} reason={pauseReason} midSession={user !== null} onRetry={retrySession} />
+    return <SessionPaused until={pausedUntil} reason={pauseReason} midSession={user !== null} checking={pauseChecking} onRetry={retrySession} />
   }
   if (!user) return <Navigate to="/login" replace />
   if (user.mustChangePassword && window.location.pathname !== '/change-password') {
