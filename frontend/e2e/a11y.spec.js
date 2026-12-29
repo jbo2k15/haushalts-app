@@ -710,6 +710,22 @@ test.describe('Meldung bei gescheiterter Aktion', () => {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
   })
 
+  // Große Schrift auf kleinem Bildschirm: Der Text scrollt in sich und muss
+  // dann auch per Tastatur erreichbar sein.
+  test('ist auch frei von axe-Verstößen, wenn der Text scrollt', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 400 })
+    await showFailedAction(page)
+    await page.evaluate(() => { document.documentElement.style.fontSize = '150%' })
+    for (const title of ['E2E Sort Task A', 'E2E Sort Task B']) {
+      await page.locator(`[data-testid="task-row"][data-task-title="${title}"]`).click()
+      await expect(page.getByTestId('notice')).toContainText(title)
+    }
+    const text = page.getByRole('group', { name: 'Text der Meldung' })
+    await text.focus()
+    await expect(text).toBeFocused()
+    expect(await auditViolations(page)).toEqual([])
+  })
+
   test('steht in „Orte verwalten“ im Dialog, ebenfalls ohne axe-Verstöße', async ({ page }) => {
     await login(page)
     await page.locator('[data-testid="nav-storage"]').click()

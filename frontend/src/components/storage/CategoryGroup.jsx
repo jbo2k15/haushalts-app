@@ -8,6 +8,7 @@ import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboa
 import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
 import { useNotice } from '../../context/NoticeContext.jsx'
+import { useOrderSaver } from '../../hooks/useOrderSaver.js'
 import { shorten } from '../../lib/shorten.js'
 import SortableStorageItem from './SortableStorageItem.jsx'
 import StorageItemRow from './StorageItemRow.jsx'
@@ -24,6 +25,7 @@ function forDisplay(items, sortMode) {
 export default function CategoryGroup({ category, sortMode, arranging = false, onChanged, onAddItem, onEditItem }) {
   const dialog = useDialog()
   const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: category.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
   const [editing, setEditing] = useState(false)
@@ -54,14 +56,15 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     const newIndex = items.findIndex(i => i.id === over.id)
     const reordered = arrayMove(items, oldIndex, newIndex)
     setMoved({ base: category.items, items: reordered })
+    let latest = true // false: ein neuerer Zug hat diesen überholt
     const ok = await attempt(
       `item-order:${category.id}`,
       'Die neue Reihenfolge ließ sich nicht speichern.',
-      () => api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) }),
+      async () => { latest = await saveOrder(() => api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) })) },
     )
-    // Nur den eigenen Zug zurücknehmen, keinen neueren.
-    if (!ok) setMoved(current => (current?.items === reordered ? null : current))
-    await onChanged()
+    if (ok && !latest) return
+    if (!ok) setMoved(null)
+    await onChanged({ afterFailure: !ok })
   }
 
   async function handleSave(e) {

@@ -4,6 +4,7 @@ import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useDialog } from '../context/DialogContext.jsx'
 import { useNotice } from '../context/NoticeContext.jsx'
+import { useOrderSaver } from '../hooks/useOrderSaver.js'
 import LocationSection from '../components/storage/LocationSection.jsx'
 import ShoppingListSection from '../components/storage/ShoppingListSection.jsx'
 import StorageLocationChips from '../components/storage/StorageLocationChips.jsx'
@@ -76,15 +77,18 @@ export default function Storage() {
   // schon gespeichert, und die Aufrufer sollen sie nicht als gescheitert melden.
   // Ist die Ansicht schon verlassen, geht das Nachladen niemanden mehr an.
   const { show, clear } = useNotice()
+  const saveOrder = useOrderSaver()
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const reload = useCallback(async () => {
+  // `afterFailure`: Die Änderung davor ist gescheitert und schon gemeldet. Dass
+  // auch das Nachladen nicht klappt, hat denselben Grund und sagt nichts Neues.
+  const reload = useCallback(async ({ afterFailure = false } = {}) => {
     if (!mounted.current) return
     try {
       await load()
       clear('storage')
     } catch (err) {
-      if (mounted.current) show('storage', 'Der Vorrat ließ sich nicht neu laden. Die Anzeige ist vielleicht nicht aktuell.', err, { yieldTo: true })
+      if (mounted.current && !afterFailure) show('storage', 'Der Vorrat ließ sich nicht neu laden. Die Anzeige ist vielleicht nicht aktuell.', err)
     }
   }, [load, show, clear])
 
@@ -120,11 +124,11 @@ export default function Storage() {
     const reordered = arrayMove(locations, oldIndex, newIndex)
     setLocations(reordered)
     try {
-      await api.post('/storage/locations/reorder', { orderedIds: reordered.map(l => l.id) })
+      await saveOrder(() => api.post('/storage/locations/reorder', { orderedIds: reordered.map(l => l.id) }))
     } catch (err) {
-      // Nur den eigenen Zug zurücknehmen, keinen neueren; dann neu laden.
+      // Erst zurücknehmen, dann zeigen, was der Server wirklich hat.
       setLocations(current => (current === reordered ? locations : current))
-      reload()
+      reload({ afterFailure: true })
       throw err // den Fehler zeigt der Dialog
     }
   }
@@ -239,6 +243,7 @@ export default function Storage() {
               if (!activeLocation) return null
               return (
                 <LocationSection
+                  key={activeLocation.id}
                   location={activeLocation}
                   sortMode={sortMode}
                   arranging={arranging}

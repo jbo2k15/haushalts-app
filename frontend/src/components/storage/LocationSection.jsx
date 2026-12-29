@@ -6,12 +6,14 @@ import { api } from '../../api/client.js'
 import CategoryGroup from './CategoryGroup.jsx'
 import Button from '../ui/Button.jsx'
 import { useNotice } from '../../context/NoticeContext.jsx'
+import { useOrderSaver } from '../../hooks/useOrderSaver.js'
 import { shorten } from '../../lib/shorten.js'
 
 // Kategorien innerhalb eines Lagerorts - Anlegen/Umsortieren offen für alle
 // Haushaltsmitglieder (nur Lagerorte selbst sind Admin-only, siehe TODO.md).
 export default function LocationSection({ location, sortMode, arranging = false, autocomplete, onChanged, onAddItem, onEditItem }) {
   const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
   // Neue Reihenfolge sofort zeigen, siehe CategoryGroup.
   const [moved, setMoved] = useState(null) // { base, categories }
   const categories = moved?.base === location.categories ? moved.categories : location.categories
@@ -31,14 +33,15 @@ export default function LocationSection({ location, sortMode, arranging = false,
     const newIndex = categories.findIndex(c => c.id === over.id)
     const reordered = arrayMove(categories, oldIndex, newIndex)
     setMoved({ base: location.categories, categories: reordered })
+    let latest = true // false: ein neuerer Zug hat diesen überholt
     const ok = await attempt(
       `category-order:${location.id}`,
       'Die neue Reihenfolge ließ sich nicht speichern.',
-      () => api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) }),
+      async () => { latest = await saveOrder(() => api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) })) },
     )
-    // Nur den eigenen Zug zurücknehmen, keinen neueren.
-    if (!ok) setMoved(current => (current?.categories === reordered ? null : current))
-    await onChanged()
+    if (ok && !latest) return
+    if (!ok) setMoved(null)
+    await onChanged({ afterFailure: !ok })
   }
 
   async function handleAddCategory(e) {

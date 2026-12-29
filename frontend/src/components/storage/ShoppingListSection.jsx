@@ -30,7 +30,7 @@ export default function ShoppingListSection({ refreshKey, onChanged }) {
       }
     }, err => {
       // Ohne Liste fehlt der ganze Abschnitt. Das sähe aus, als wäre nichts knapp.
-      if (!stale) show('shopping-list', 'Die Einkaufsliste ließ sich nicht laden.', err, { yieldTo: true })
+      if (!stale) show('shopping-list', 'Die Einkaufsliste ließ sich nicht laden.', err)
     })
     return () => { stale = true }
   }, [refreshKey, show, clear])
@@ -48,7 +48,7 @@ export default function ShoppingListSection({ refreshKey, onChanged }) {
     )
     if (!ok) failedRef.current.add(item.id)
     // Lädt die Seite neu und darüber (refreshKey) auch diese Liste.
-    await onChanged()
+    await onChanged({ afterFailure: !ok })
   }
 
   if (!items || items.length === 0) return null

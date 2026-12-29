@@ -100,7 +100,10 @@ export default function Home() {
   // Sicherheits-Abgleich statt Polling alle 30 s (siehe Fallback-Polling unten).
   const sseConnectedRef = useRef(false)
 
-  const loadTasks = useCallback(async ({ announce = false } = {}) => {
+  // `afterFailure`: nachladen, weil eine eigene Aktion gescheitert ist. Die
+  // Meldung dazu steht schon da. Der Hinweis über der Liste schöbe sie direkt
+  // nach dem Tipp nach unten, und der nächste träfe die falsche Aufgabe.
+  const loadTasks = useCallback(async ({ announce = false, afterFailure = false } = {}) => {
     if (loadTasksPromise.current) return loadTasksPromise.current
 
     const promise = (async () => {
@@ -125,7 +128,7 @@ export default function Home() {
         setLoaded(true)
         setLogRefreshKey(k => k + 1)
       } catch {
-        setError(true)
+        if (!afterFailure) setError(true)
       } finally {
         loadTasksPromise.current = null
       }
@@ -136,6 +139,13 @@ export default function Home() {
   }, [])
 
   useEffect(() => { loadTasks() }, [loadTasks])
+
+  // Nach einer eigenen Aktion. Läuft schon ein Laden, kann es vor ihr begonnen
+  // haben und den alten Stand bringen; dann danach noch einmal.
+  const reloadAfterAction = useCallback(async options => {
+    if (loadTasksPromise.current) await loadTasksPromise.current
+    return loadTasks(options)
+  }, [loadTasks])
 
   // SSE: sofortiges Update wenn anderer Nutzer eine Aufgabe ändert
   useEffect(() => {
@@ -242,10 +252,10 @@ export default function Home() {
           <StorageLowStockBanner />
 
           <div className="space-y-4">
-            <TaskBlock type="once" tasks={tasks.once} onToggle={loadTasks} />
-            <TaskBlock type="daily" tasks={tasks.daily} onToggle={loadTasks} pauseInfo={tasks.pauseSummary?.daily} />
-            <TaskBlock type="weekly" tasks={tasks.weekly} onToggle={loadTasks} pauseInfo={tasks.pauseSummary?.weekly} />
-            <TaskBlock type="monthly" tasks={tasks.monthly} onToggle={loadTasks} pauseInfo={tasks.pauseSummary?.monthly} />
+            <TaskBlock type="once" tasks={tasks.once} onToggle={reloadAfterAction} />
+            <TaskBlock type="daily" tasks={tasks.daily} onToggle={reloadAfterAction} pauseInfo={tasks.pauseSummary?.daily} />
+            <TaskBlock type="weekly" tasks={tasks.weekly} onToggle={reloadAfterAction} pauseInfo={tasks.pauseSummary?.weekly} />
+            <TaskBlock type="monthly" tasks={tasks.monthly} onToggle={reloadAfterAction} pauseInfo={tasks.pauseSummary?.monthly} />
             <StatsSection refreshKey={logRefreshKey} />
             <LogSection refreshKey={logRefreshKey} />
           </div>

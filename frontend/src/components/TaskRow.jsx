@@ -70,89 +70,84 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     clear(noticeKey)
   }, [task, noticeKey, clear])
 
-  async function run(text, action, wanted) {
+  // `showWanted` zeigt das Gewollte sofort und gibt eine Funktion zurück, die
+  // das wieder aufhebt. Klappt es, steht es bis zum Nachladen da. Scheitert es,
+  // springt die Zeile gleich zurück und nimmt den nächsten Tipp an: Bei
+  // schlechtem Netz kann das Nachladen lange dauern, und ein Haken neben
+  // „ließ sich nicht abhaken“ widerspräche sich.
+  async function run(text, action, wanted, showWanted) {
+    if (pendingRef.current) return
+    pendingRef.current = true
     wantedRef.current = null
+    const undoOptimistic = showWanted()
     const ok = await attempt(noticeKey, text, action)
-    if (!ok) wantedRef.current = wanted
-    await onToggle()
+    if (!ok) {
+      wantedRef.current = wanted
+      undoOptimistic()
+      releaseAfterDelay()
+      await onToggle({ afterFailure: true })
+      return
+    }
+    try {
+      await onToggle()
+    } finally {
+      undoOptimistic()
+      releaseAfterDelay()
+    }
   }
 
-  async function handleClick() {
+  const showState = state => () => { setOptimistic(state); return () => setOptimistic(null) }
+  const showDelta = delta => () => { setOptimisticDelta(delta); return () => setOptimisticDelta(0) }
+
+  function handleClick() {
     // Uebersprungene Aufgaben nur ueber den Zurueckholen-Knopf reaktivieren,
     // nicht versehentlich per Tipp auf die Zeile abhaken.
     if (skipped) return
-    if (pendingRef.current) return
-    pendingRef.current = true
 
     if (isMulti) {
       const before = task.count ?? 0
-      setOptimisticDelta(d => d + 1)
-      try {
-        await run(
-          `„${shorten(task.title)}“ ließ sich nicht abhaken.`,
-          () => api.post(`/tasks/${task.id}/complete`, {}),
-          t => (t.count ?? 0) > before,
-        )
-      } finally {
-        setOptimisticDelta(0)
-        releaseAfterDelay()
-      }
-      return
+      return run(
+        `„${shorten(task.title)}“ ließ sich nicht abhaken.`,
+        () => api.post(`/tasks/${task.id}/complete`, {}),
+        t => (t.count ?? 0) > before,
+        showDelta(1),
+      )
     }
 
+    // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
+    // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
+    // erledigt, statt wieder geoeffnet zu werden.
     const target = !task.completed
-    setOptimistic(target ? 'completed' : 'uncompleted')
-    try {
-      // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
-      // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
-      // erledigt, statt wieder geoeffnet zu werden.
-      await run(
-        target ? `„${shorten(task.title)}“ ließ sich nicht abhaken.` : `Der Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
-        () => api.post(`/tasks/${task.id}/complete`, { completed: target }),
-        t => !!t.completed === target,
-      )
-    } finally {
-      setOptimistic(null)
-      releaseAfterDelay()
-    }
+    return run(
+      target ? `„${shorten(task.title)}“ ließ sich nicht abhaken.` : `Der Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
+      () => api.post(`/tasks/${task.id}/complete`, { completed: target }),
+      t => !!t.completed === target,
+      showState(target ? 'completed' : 'uncompleted'),
+    )
   }
 
-  async function handleUndo(e) {
+  function handleUndo(e) {
     e.stopPropagation()
-    if (pendingRef.current) return
-    pendingRef.current = true
     const before = task.count ?? 0
-    setOptimisticDelta(d => d - 1)
-    try {
-      await run(
-        `Der letzte Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
-        () => api.post(`/tasks/${task.id}/uncomplete-last`, {}),
-        t => (t.count ?? 0) < before,
-      )
-    } finally {
-      setOptimisticDelta(0)
-      releaseAfterDelay()
-    }
+    return run(
+      `Der letzte Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
+      () => api.post(`/tasks/${task.id}/uncomplete-last`, {}),
+      t => (t.count ?? 0) < before,
+      showDelta(-1),
+    )
   }
 
-  async function handleSkip(e) {
+  function handleSkip(e) {
     e.stopPropagation()
-    if (pendingRef.current) return
-    pendingRef.current = true
     // Zielzustand mitschicken (ueberspringen bzw. zurueckholen) statt blind
     // umzuschalten - siehe handleClick.
     const target = !skipped
-    setOptimistic(target ? 'skipped' : 'unskipped')
-    try {
-      await run(
-        target ? `„${shorten(task.title)}“ ließ sich nicht überspringen.` : `„${shorten(task.title)}“ ließ sich nicht zurückholen.`,
-        () => api.post(`/tasks/${task.id}/skip`, { skipped: target }),
-        t => !!t.skipped === target,
-      )
-    } finally {
-      setOptimistic(null)
-      releaseAfterDelay()
-    }
+    return run(
+      target ? `„${shorten(task.title)}“ ließ sich nicht überspringen.` : `„${shorten(task.title)}“ ließ sich nicht zurückholen.`,
+      () => api.post(`/tasks/${task.id}/skip`, { skipped: target }),
+      t => !!t.skipped === target,
+      showState(target ? 'skipped' : 'unskipped'),
+    )
   }
 
   // Vorab-Info fuer einen gebankten Abfall-Termin (>= 3 Tage vor der Abholung,

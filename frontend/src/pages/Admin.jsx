@@ -8,6 +8,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js'
 import { useRestoreFocus } from '../hooks/useRestoreFocus.js'
 import { useDialog } from '../context/DialogContext.jsx'
 import { useNotice } from '../context/NoticeContext.jsx'
+import { useOrderSaver } from '../hooks/useOrderSaver.js'
 import TaskFormFields from '../components/admin/TaskFormFields.jsx'
 import TasksTab from '../components/admin/TasksTab.jsx'
 import HouseholdTab from '../components/admin/HouseholdTab.jsx'
@@ -35,6 +36,7 @@ const withStatus = (key, value) => current => ({ ...current, [key]: value })
 export default function Admin() {
   const dialog = useDialog()
   const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
@@ -250,10 +252,10 @@ export default function Admin() {
     const ok = await attempt(
       'task-order',
       'Die neue Reihenfolge ließ sich nicht speichern.',
-      () => api.post('/tasks/admin/reorder', { orderedIds: reordered.map(t => t.id) }),
+      () => saveOrder(() => api.post('/tasks/admin/reorder', { orderedIds: reordered.map(t => t.id) })),
     )
     if (ok) return
-    // Nur den eigenen Zug zurücknehmen, keinen neueren; dann neu laden.
+    // Erst zurücknehmen, dann zeigen, was der Server wirklich hat.
     setTasks(current => (current === reordered ? tasks : current))
     loadTasks()
   }

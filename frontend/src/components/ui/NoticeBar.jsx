@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { CircleAlert, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useCurrentNotices, useNotice } from '../../context/NoticeContext.jsx'
 
 // Mehr passen am Handy nicht über die Navigation, ohne die Liste zu verdecken.
-const MAX_SHOWN = 3
+const MAX_SHOWN = 2
 
 // Zeigt die Meldungen aus NoticeContext über der Navigation. Sie verschwinden
 // nicht von selbst nach einer Zeit: Wer langsam liest oder gerade wegschaut,
@@ -41,13 +41,19 @@ export default function NoticeBar() {
   // Seite um ihre Höhe länger, damit sich auch der unterste Knopf darüber
   // hinausschieben lässt.
   const barRef = useRef(null)
+  const textRef = useRef(null)
+  // Mit großer Schrift und langen Namen füllten die Meldungen den ganzen
+  // Bildschirm, samt Kreuz außerhalb. Deshalb endet der Text bei knapp der
+  // halben Höhe und scrollt; dann braucht er auch die Tastatur.
+  const [scrolls, setScrolls] = useState(false)
   useLayoutEffect(() => {
-    if (!visible) return
-    const { style } = document.body
-    const before = style.paddingBottom
-    style.paddingBottom = `${barRef.current.offsetHeight + 8}px`
-    return () => { style.paddingBottom = before }
+    // Nicht erst zurücksetzen und dann messen: Am Seitenende spränge die Seite.
+    document.body.style.paddingBottom = visible ? `${barRef.current.offsetHeight + 8}px` : ''
+    const text = textRef.current
+    setScrolls(visible && text.scrollHeight > text.clientHeight + 1)
+    if (visible) text.scrollTop = text.scrollHeight // die neueste steht unten
   }, [visible, notices])
+  useLayoutEffect(() => () => { document.body.style.paddingBottom = '' }, [])
 
   const shown = notices.slice(-MAX_SHOWN)
   const more = notices.length - shown.length
@@ -62,19 +68,25 @@ export default function NoticeBar() {
           Bereich kommt. Das Kreuz liegt außerhalb, sonst läse er es mit vor.
           `aria-live` statt role="alert": Es wirkt gleich, aber ein leerer
           Bereich mit dieser Rolle stünde auf jeder Seite als Warnung da. */}
-      <div aria-live="assertive" aria-atomic="true" className={visible ? 'flex-1 min-w-0 py-2 text-sm break-words' : undefined}>
-        {visible && (
-          <>
-            {shown.map(n => (
-              <div key={n.key}>
-                <p className="font-medium">{n.text}</p>
-                {!sameReason && n.reason && <p>{n.reason}</p>}
-              </div>
-            ))}
-            {more > 0 && <p>{more === 1 ? 'Eine weitere Änderung hat auch nicht geklappt.' : `${more} weitere Änderungen haben auch nicht geklappt.`}</p>}
-            {sameReason && shown[0].reason && <p>{shown[0].reason}</p>}
-          </>
-        )}
+      <div
+        ref={textRef}
+        className={visible ? 'flex-1 min-w-0 max-h-[45dvh] overflow-y-auto' : undefined}
+        {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': 'Text der Meldung' } : {})}
+      >
+        <div aria-live="assertive" aria-atomic="true" className={visible ? 'py-2 text-sm break-words' : undefined}>
+          {visible && (
+            <>
+              {shown.map(n => (
+                <div key={n.key}>
+                  <p className="font-medium">{n.text}</p>
+                  {!sameReason && n.reason && <p>{n.reason}</p>}
+                </div>
+              ))}
+              {more > 0 && <p>{more === 1 ? 'Eine weitere Änderung hat auch nicht geklappt.' : `${more} weitere Änderungen haben auch nicht geklappt.`}</p>}
+              {sameReason && shown[0].reason && <p>{shown[0].reason}</p>}
+            </>
+          )}
+        </div>
       </div>
       {visible && (
         <button type="button" onClick={close} aria-label="Meldung schließen" title="Meldung schließen" className="shrink-0 w-11 h-11 flex items-center justify-center rounded-control">

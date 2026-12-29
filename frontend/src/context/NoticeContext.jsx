@@ -27,14 +27,9 @@ export function NoticeProvider({ children }) {
 
   // `text` sagt, was nicht geklappt hat. Den Grund nennt die Meldung nur, wenn
   // er aus der App stammt (AppError); andere Fehler tragen englische Texte.
-  // `yieldTo: true`: nur zeigen, wenn sonst nichts dasteht. Scheitert erst die
-  // Aktion und dann auch das Nachladen, ist die Aktion wichtiger.
-  const show = useCallback((key, text, err, { yieldTo = false, trigger = document.activeElement } = {}) => {
+  const show = useCallback((key, text, err, { trigger = document.activeElement } = {}) => {
     const next = { key, text, reason: err instanceof AppError ? err.message : null, trigger }
-    setNotices(current => {
-      const others = current.filter(n => n.key !== key)
-      return yieldTo && others.length ? current : [...others, next]
-    })
+    setNotices(current => [...current.filter(n => n.key !== key), next])
   }, [])
 
   // Führt eine Aktion aus und meldet, wenn sie scheitert. Gibt true zurück,

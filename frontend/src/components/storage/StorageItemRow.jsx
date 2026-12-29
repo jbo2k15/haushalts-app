@@ -47,11 +47,15 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   // Menge, die eine gescheiterte Änderung ergeben hätte. Zeigt der Bestand sie
   // nach dem Nachladen doch, ging nur die Antwort verloren.
   const wantedRef = useRef(null)
+  // Zuletzt vom Server bestätigter Bestand, bis die Liste nachgeladen ist.
+  // Ohne ihn rechnete der zweite von zwei schnellen Tipps mit dem alten.
+  const savedRef = useRef(null)
   useEffect(() => {
+    savedRef.current = null
     if (wantedRef.current === null || item.quantity !== wantedRef.current) return
     wantedRef.current = null
     clearNotice(noticeKey)
-  }, [item.quantity, noticeKey, clearNotice])
+  }, [item, noticeKey, clearNotice])
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
 
@@ -74,11 +78,14 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     inFlightRef.current = true
     clearNotice(noticeKey)
     wantedRef.current = null
-    const wanted = Math.max(0, round(itemRef.current.quantity + delta))
+    const wanted = Math.max(0, round((savedRef.current ?? itemRef.current.quantity) + delta))
+    let failed = false
     try {
       const saved = await api.post(`/storage/items/${item.id}/adjust`, { delta })
+      savedRef.current = saved.quantity
       show(Math.max(0, round(saved.quantity + unsentRef.current)))
     } catch (err) {
+      failed = true
       unsentRef.current = 0
       show(null)
       wantedRef.current = wanted
@@ -88,7 +95,7 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     }
     // Waehrend der Anfrage weiter getippt: den Rest nachschicken.
     if (unsentRef.current !== 0) return flush()
-    await onChangedRef.current()
+    await onChangedRef.current({ afterFailure: failed })
     if (unsentRef.current === 0 && !inFlightRef.current && !timerRef.current) show(null)
   }
 

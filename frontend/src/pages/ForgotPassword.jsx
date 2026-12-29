@@ -15,8 +15,8 @@ export default function ForgotPassword() {
     e.preventDefault()
     setLoading(true)
     setError('')
-    // Ob es das Konto gibt, verrät der Server nie; ein Fehler heißt also immer,
-    // dass die Anfrage selbst nicht durchkam. Dann keinen Link versprechen.
+    // Ob es das Konto gibt, verrät der Server nie. Ein Fehler betrifft also die
+    // Anfrage selbst (kein Netz, zu viele Versuche); dann keinen Link versprechen.
     try {
       await api.post('/auth/forgot-password', { email })
       setSent(true)

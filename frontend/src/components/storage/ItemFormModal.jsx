@@ -62,8 +62,9 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
         // zuruecksetzen und zwischenzeitliche Entnahmen verlieren.
         if (parsedQuantity !== item.quantity) payload.quantity = parsedQuantity
         await api.put(`/storage/items/${item.id}`, { ...payload, categoryId: selectedCategoryId })
-        // Eine ältere Meldung zu diesem Artikel stimmt jetzt nicht mehr.
-        clear(`item:${item.id}`)
+        // Eine ältere Meldung zur Menge ist nur überholt, wenn hier wirklich
+        // eine gespeichert wurde. Sonst ginge die gescheiterte still verloren.
+        if (payload.quantity !== undefined) clear(`item:${item.id}`)
       } else {
         await api.post(`/storage/categories/${selectedCategoryId}/items`, { ...payload, quantity: parsedQuantity })
       }
