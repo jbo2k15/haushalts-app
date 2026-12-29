@@ -5,10 +5,12 @@ import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboa
 import { api } from '../../api/client.js'
 import CategoryGroup from './CategoryGroup.jsx'
 import Button from '../ui/Button.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
 
 // Kategorien innerhalb eines Lagerorts - Anlegen/Umsortieren offen für alle
 // Haushaltsmitglieder (nur Lagerorte selbst sind Admin-only, siehe TODO.md).
 export default function LocationSection({ location, sortMode, arranging = false, autocomplete, onChanged, onAddItem, onEditItem }) {
+  const { attempt } = useNotice()
   const [categories, setCategories] = useState(location.categories)
   const [addingCategory, setAddingCategory] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
@@ -33,13 +35,22 @@ export default function LocationSection({ location, sortMode, arranging = false,
     const newIndex = categories.findIndex(c => c.id === over.id)
     const reordered = arrayMove(categories, oldIndex, newIndex)
     setCategories(reordered)
-    await api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) })
+    const ok = await attempt(
+      'Die neue Reihenfolge ließ sich nicht speichern.',
+      () => api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) }),
+    )
+    if (ok) await onChanged()
   }
 
   async function handleAddCategory(e) {
     e.preventDefault()
     if (!newCategoryName.trim()) return
-    await api.post(`/storage/locations/${location.id}/categories`, { name: newCategoryName.trim() })
+    const ok = await attempt(
+      `Die Kategorie „${newCategoryName.trim()}“ ließ sich nicht anlegen.`,
+      () => api.post(`/storage/locations/${location.id}/categories`, { name: newCategoryName.trim() }),
+    )
+    // Offen lassen, damit die Eingabe nicht verloren geht.
+    if (!ok) return
     setNewCategoryName('')
     setAddingCategory(false)
     await onChanged()

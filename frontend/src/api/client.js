@@ -1,5 +1,9 @@
 const BASE = '/api'
 
+// Fehler mit einem deutschen Text, den die App zeigen darf. Alles andere, was
+// in einer Aktion schiefgehen kann, trägt englische Texte des Browsers.
+export class AppError extends Error {}
+
 let accessToken = null
 let refreshPromise = null
 
@@ -81,7 +85,7 @@ function announcePause() {
 
 // `retryAt` sagt dem Aufrufer, wann ein neuer Versuch frühestens lohnt.
 function unreachableError() {
-  const err = new Error(UNREACHABLE_MESSAGE)
+  const err = new AppError(UNREACHABLE_MESSAGE)
   err.retryAt = Date.now() + Math.max(unreachableWait.remaining(), 0)
   return err
 }
@@ -176,18 +180,24 @@ async function request(method, path, body, retry = true) {
   const headers = { 'Content-Type': 'application/json' }
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
 
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    credentials: 'include',
-    body: body ? JSON.stringify(body) : undefined,
-  })
+  let res
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      credentials: 'include',
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    // Keine Antwort. Der Browser meldet das nur auf Englisch.
+    throw new AppError(UNREACHABLE_MESSAGE)
+  }
 
   // Access-Token abgelaufen → einmal refreshen und wiederholen
   if (res.status === 401 && retry && !path.includes('/auth/')) {
     const refreshed = await refreshSession()
     // Pause statt Abmeldung: nicht zur Anmeldeseite, der Hinweis steht schon da.
-    if (refreshed?.paused) throw new Error('Die App macht gerade eine kurze Pause. Gleich geht es weiter.')
+    if (refreshed?.paused) throw new AppError('Die App macht gerade eine kurze Pause. Gleich geht es weiter.')
     // Nach einer An- oder Abmeldung zwischendurch gilt deren Token (oder keins);
     // der zweite Versuch nutzt, was jetzt da ist.
     if (refreshed) return request(method, path, body, false)
@@ -197,8 +207,11 @@ async function request(method, path, body, retry = true) {
   }
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Serverfehler' }))
-    throw new Error(err.error || 'Unbekannter Fehler')
+    // Ein Serverfehler ohne lesbaren Inhalt kommt nicht von der App, sondern
+    // von einer Stelle davor (etwa 502, solange ein Deploy läuft).
+    const fallback = res.status >= 500 ? UNREACHABLE_MESSAGE : 'Unbekannter Fehler'
+    const err = await res.json().catch(() => ({}))
+    throw new AppError(err?.error || fallback)
   }
 
   return res.json()

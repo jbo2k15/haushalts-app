@@ -11,6 +11,7 @@ import Button from './ui/Button.jsx'
 // Position unten ueber der Navigation statt am oberen Rand: oben lag der Knopf
 // auf manchen Smartphones im Bereich der Statusleiste bzw. Kamera-Aussparung
 // (Geraet meldet keinen Sicherheitsabstand) und liess sich nicht antippen.
+// Den Platz teilt er sich mit der Fehlermeldung (App.jsx, BottomStack).
 export default function UpdatePrompt() {
   const {
     needRefresh: [needRefresh],
@@ -48,7 +49,7 @@ export default function UpdatePrompt() {
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4" role="status">
+    <div className="pointer-events-auto" role="status">
       <div className="flex items-center gap-3 bg-primary-container text-on-primary-container rounded-card pl-4 pr-2 py-2 shadow-e2">
         <span className="text-sm">Neue Version verfügbar</span>
         <Button

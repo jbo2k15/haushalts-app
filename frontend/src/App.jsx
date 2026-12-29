@@ -5,10 +5,12 @@ import { ThemeProvider } from './context/ThemeContext.jsx'
 import { ZoomProvider } from './context/ZoomContext.jsx'
 import { ModalGateProvider, useModalGate } from './context/ModalGateContext.jsx'
 import { DialogProvider } from './context/DialogContext.jsx'
+import { NoticeProvider } from './context/NoticeContext.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import ReleaseNotesModal from './components/ReleaseNotesModal.jsx'
 import BottomNav from './components/BottomNav.jsx'
 import UpdatePrompt from './components/UpdatePrompt.jsx'
+import NoticeBar from './components/ui/NoticeBar.jsx'
 import Login from './pages/Login.jsx'
 import PageCarousel from './components/PageCarousel.jsx'
 import SessionPaused from './components/SessionPaused.jsx'
@@ -56,6 +58,17 @@ function ReleaseNotesGate() {
   return <ReleaseNotesModal />
 }
 
+// Was über der Navigation schwebt, steht untereinander statt übereinander.
+// Der Rahmen selbst fängt keine Tipps ab, nur sein Inhalt.
+function BottomStack() {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-4">
+      <NoticeBar />
+      <UpdatePrompt />
+    </div>
+  )
+}
+
 function AppRoutes() {
   const { releaseNotesOpen } = useModalGate()
   usePageTitle()
@@ -84,7 +97,7 @@ function AppRoutes() {
         <BottomNav />
       </div>
       <ReleaseNotesGate />
-      <UpdatePrompt />
+      <BottomStack />
     </Suspense>
   )
 }
@@ -96,11 +109,13 @@ export default function App() {
         <ZoomProvider>
           <AuthProvider>
             <ModalGateProvider>
-              <DialogProvider>
-                <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                  <AppRoutes />
-                </BrowserRouter>
-              </DialogProvider>
+              <NoticeProvider>
+                <DialogProvider>
+                  <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                    <AppRoutes />
+                  </BrowserRouter>
+                </DialogProvider>
+              </NoticeProvider>
             </ModalGateProvider>
           </AuthProvider>
         </ZoomProvider>

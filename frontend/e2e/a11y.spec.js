@@ -689,6 +689,52 @@ test.describe('Vorrat ohne Server', () => {
   })
 })
 
+// Meldung, wenn eine Alltagsaktion scheitert. Das Verhalten prüft
+// action-failed.spec.js. Ohne Service Worker, siehe dort.
+async function showFailedAction(page) {
+  await login(page)
+  await page.route('**/api/tasks/*/complete', route => route.abort('internetdisconnected'))
+  await page.locator('[data-testid="task-row"][data-task-title="E2E Test Task"]').click()
+  await expect(page.getByTestId('notice')).toContainText('ließ sich nicht abhaken.')
+}
+
+test.describe('Meldung bei gescheiterter Aktion', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('ist frei von axe-Verstößen, passt auf 360 px und ist groß genug zum Schließen', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await showFailedAction(page)
+    expect(await auditViolations(page)).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const box = await page.getByRole('button', { name: 'Meldung schließen' }).boundingBox()
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  })
+
+  test('steht in „Orte verwalten“ im Dialog, ebenfalls ohne axe-Verstöße', async ({ page }) => {
+    await login(page)
+    await page.locator('[data-testid="nav-storage"]').click()
+    await page.route('**/api/storage/locations', route => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()))
+    await page.getByRole('button', { name: /Lagerort anlegen|Orte verwalten/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Orte verwalten' })
+    await dialog.getByRole('button', { name: '+ Lagerort' }).click()
+    await dialog.getByPlaceholder('Name des Lagerorts').fill('Dachboden')
+    await dialog.getByRole('button', { name: 'Anlegen' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('„Dachboden“ ließ sich nicht anlegen.')
+    // Das Feld selbst hat bisher nur einen Platzhalter als Namen; axe lässt das gelten.
+    expect(await auditViolations(page)).toEqual([])
+  })
+
+  test.describe('dunkles Design', () => {
+    test.use({ colorScheme: 'dark' })
+
+    test('ist auch im dunklen Design frei von axe-Verstößen', async ({ page }) => {
+      await showFailedAction(page)
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      expect(await auditViolations(page)).toEqual([])
+    })
+  })
+})
+
 // Bisher lief das Audit nur im hellen Design. Im dunklen gelten andere Farben
 // und damit andere Kontraste.
 test.describe('dunkles Design', () => {

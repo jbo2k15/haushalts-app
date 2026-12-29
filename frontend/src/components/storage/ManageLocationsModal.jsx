@@ -5,6 +5,7 @@ import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinat
 import SortableLocationHeader from './SortableLocationHeader.jsx'
 import Button from '../ui/Button.jsx'
 import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
+import { AppError } from '../../api/client.js'
 
 // Admin-Verwaltung der Lagerorte (umbenennen/löschen/umsortieren) - vorher
 // inline auf der Vorrat-Seite, jetzt als Modal ausgelagert (TODO.md "Vorrat:
@@ -18,6 +19,7 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
   const [newLocationName, setNewLocationName] = useState('')
   // Griffe erscheinen erst nach "Sortieren" (DESIGN.md, Bedienmuster 8).
   const [sorting, setSorting] = useState(false)
+  const [error, setError] = useState('')
   const dialogRef = useRef(null)
   useDialogBehavior(true, onClose, dialogRef)
 
@@ -27,10 +29,25 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  // Fehler stehen hier im Dialog und nicht in der Meldung über der Navigation
+  // (NoticeContext): Die läge hinter dem Dialog, und der Fokus käme nicht hin.
+  async function attempt(text, action) {
+    setError('')
+    try {
+      await action()
+      return true
+    } catch (err) {
+      setError(err instanceof AppError ? `${text} ${err.message}` : text)
+      return false
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!newLocationName.trim()) return
-    await onAddLocation(newLocationName.trim())
+    const name = newLocationName.trim()
+    if (!name) return
+    // Offen lassen, wenn es scheitert, damit die Eingabe nicht verloren geht.
+    if (!await attempt(`„${name}“ ließ sich nicht anlegen.`, () => onAddLocation(name))) return
     setNewLocationName('')
     setAddingLocation(false)
   }
@@ -56,19 +73,23 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
           <button onClick={onClose} aria-label="Schließen" className="shrink-0 w-11 h-11 -my-2 -mr-2 flex items-center justify-center text-ink-faint hover:text-ink text-lg leading-none">✕</button>
         </div>
 
+        {/* Immer im Dokument, auch leer (siehe ui/NoticeBar.jsx). */}
+        <p role="alert" className={error ? 'text-sm text-danger' : 'sr-only'}>{error}</p>
+
         {locations.length === 0 && (
           <p className="text-sm text-ink-faint text-center py-4">Noch kein Lagerort angelegt.</p>
         )}
 
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={event => attempt('Die neue Reihenfolge ließ sich nicht speichern.', () => onDragEnd(event))}>
           <SortableContext items={locations.map(l => l.id)} strategy={verticalListSortingStrategy}>
             {locations.map(location => (
               <SortableLocationHeader
                 key={location.id}
                 location={location}
                 sorting={sorting}
+                attempt={attempt}
                 onRename={onChanged}
-                onDelete={() => onDeleteLocation(location)}
+                onDelete={() => attempt(`„${location.name}“ ließ sich nicht löschen.`, () => onDeleteLocation(location))}
               />
             ))}
           </SortableContext>

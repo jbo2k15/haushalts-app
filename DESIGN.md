@@ -46,6 +46,7 @@ Vorhandene Bausteine verwenden, bevor ein neuer entsteht (`frontend/src/componen
 - **`Card`**, **`Badge`** (Töne statt eigener Farben), **`Switch`** (für Ein/Aus, das sofort gilt).
 - **Dialoge**: `useDialog()` für Rückfragen und Hinweise, nie `confirm()` oder `alert()` des Browsers. Eigene Dialoge nutzen `useDialogBehavior` mit `dialogRef` (Escape, kein Mitscrollen, Fokus in den Dialog, Tab bleibt im Dialog, Fokus zurück zum Auslöser).
 - **`Tabs`**: Reiter innerhalb einer Seite (Pfeiltasten wechseln, der Reiter steht in der Adresse). **`Disclosure`**: aufklappbare Zeile mit Titel und aktuellem Stand; mehrere stehen untereinander in einer `Card`, höchstens eine ist offen.
+- **`NoticeBar`** mit `useNotice()` (`context/NoticeContext.jsx`): kurze Meldung über der Navigation, wenn eine Alltagsaktion scheitert, siehe Bedienmuster 7. In einem Dialog steht der Fehler im Dialog selbst (`role="alert"`), weil dieser den Fokus hält.
 - **`DragHandle`** und **`SortBanner`**: Griff (44 px) und Hinweis mit „Fertig“ für das Sortieren, siehe Bedienmuster 8.
 - **Symbole**: `lucide-react`. Emojis nur als Schmuck und dann mit `aria-hidden`.
 
@@ -59,7 +60,7 @@ Entschieden am 25.12.2026, gültig für alle Ansichten:
 4. **Löschen steht nie neben einer häufigen Aktion.** Es liegt im Bearbeiten-Dialog, abgesetzt vom Speichern, und fragt nach. Ein Tipp auf eine Zeile öffnet das Bearbeiten.
 5. **Die Hauptaktion steht rechts oder unten und ist als einzige gefüllt.** „Abbrechen“ ist ruhig und steht daneben, nie an ihrer Stelle.
 6. **Worte statt Kürzel.** „Bearbeiten“ statt „Bearb.“. Kein Fachwort, wenn ein Satz es erklärt („Leer lassen, dann gilt der Wert der Kategorie“ statt „Kategorie-Default“). Ansprache in der Du-Form.
-7. **Rückmeldung ohne Dialog.** Eine Alltagsaktion wirkt sofort sichtbar und lässt sich zurücknehmen; sie fragt nicht nach.
+7. **Rückmeldung ohne Dialog.** Eine Alltagsaktion wirkt sofort sichtbar und lässt sich zurücknehmen; sie fragt nicht nach. Scheitert sie, springt die Anzeige zurück, und eine Meldung sagt, was nicht geklappt hat und warum. Die Meldung verschwindet nicht nach Zeit, sondern beim nächsten Versuch, beim Wechsel der Ansicht oder über das Kreuz (seit 29.12.2026).
 8. **Sortieren ist ein eigener Zustand.** Im Alltag haben Listen keine Griffe. „Sortieren“ (im Vorrat „Reihenfolge ändern“) blendet große Griffe ein und alles andere in der Zeile aus; „Fertig“ schaltet zurück. Entschieden am 25.12.2026.
 
 Zu Muster 6: Ein Symbol ohne Wort ist für eine tägliche Aktion erlaubt, wenn es ruhig gehalten ist und einen Namen hat (`aria-label` und `title`). So entschieden am 25.12.2026 für „Heute nicht nötig“ an Tagesaufgaben (vorher ein rotes Kreuz, das wie Löschen aussah). Rot bleibt Überfälligem und dem Löschen vorbehalten.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client.js'
 import Card from '../ui/Card.jsx'
 import Badge from '../ui/Badge.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
 
 // Einkaufsliste (TODO.md "Vorratsschrank-Verwaltung"): Artikel bei/unter der
 // Mindestmenge, über alle Lagerorte hinweg - bewusst kein Task/Aufgabe,
@@ -10,21 +11,26 @@ import Badge from '../ui/Badge.jsx'
 // Bestands, ist nur nicht mehr knapp.
 export default function ShoppingListSection({ refreshKey, onChanged }) {
   const [items, setItems] = useState(null)
+  const { attempt, show } = useNotice()
 
-  async function load() {
-    setItems(await api.get('/storage/low-stock'))
-  }
-
-  useEffect(() => { load() }, [refreshKey])
+  useEffect(() => {
+    // Ohne Liste fehlt der ganze Abschnitt. Das sähe aus, als wäre nichts knapp.
+    api.get('/storage/low-stock').then(setItems, err => {
+      show('Die Einkaufsliste ließ sich nicht laden.', err, { yieldTo: true })
+    })
+  }, [refreshKey, show])
 
   async function handleCheck(item) {
     // +1, nicht genau minQuantity: die Ampel-Logik zählt "quantity <=
     // minQuantity" weiterhin als "niedrig" (Reorder-Point-Semantik, siehe
     // StorageItemRow) - exakt auf die Mindestmenge zu heben würde den
     // Artikel sonst nicht aus der Einkaufsliste entlassen.
-    await api.patch(`/storage/items/${item.id}/quantity`, { quantity: item.minQuantity + 1 })
-    await load()
-    await onChanged()
+    const ok = await attempt(
+      `„${item.name}“ ließ sich nicht als eingekauft markieren.`,
+      () => api.patch(`/storage/items/${item.id}/quantity`, { quantity: item.minQuantity + 1 }),
+    )
+    // Lädt die Seite neu und darüber (refreshKey) auch diese Liste.
+    if (ok) await onChanged()
   }
 
   if (!items || items.length === 0) return null

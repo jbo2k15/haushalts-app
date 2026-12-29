@@ -2,6 +2,7 @@ import { memo, useState, useRef } from 'react'
 import { api } from '../api/client.js'
 import { RotateCcw, SkipForward } from 'lucide-react'
 import Badge from './ui/Badge.jsx'
+import { useNotice } from '../context/NoticeContext.jsx'
 
 // Prioritäts-Indikator am linken Rand - eigene, feste Kennfarben (nicht Teil
 // der semantischen Token-Palette): Violett = hoch, Grau = niedrig.
@@ -28,6 +29,7 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
   // boolean optimistic flag isn't enough — track a pending +1/-1 instead.
   const [optimisticDelta, setOptimisticDelta] = useState(0)
   const pendingRef = useRef(false)
+  const { attempt } = useNotice()
 
   const count = isMulti ? Math.max(0, (task.count ?? 0) + optimisticDelta) : null
   const completed = isMulti ? count > 0
@@ -65,8 +67,8 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     if (isMulti) {
       setOptimisticDelta(d => d + 1)
       try {
-        await api.post(`/tasks/${task.id}/complete`, {})
-        await onToggle()
+        const ok = await attempt(`„${task.title}“ ließ sich nicht abhaken.`, () => api.post(`/tasks/${task.id}/complete`, {}))
+        if (ok) await onToggle()
       } finally {
         setOptimisticDelta(0)
         releaseAfterDelay()
@@ -79,8 +81,11 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
       // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
       // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
       // erledigt, statt wieder geoeffnet zu werden.
-      await api.post(`/tasks/${task.id}/complete`, { completed: !task.completed })
-      await onToggle()
+      const ok = await attempt(
+        task.completed ? `Der Haken bei „${task.title}“ ließ sich nicht entfernen.` : `„${task.title}“ ließ sich nicht abhaken.`,
+        () => api.post(`/tasks/${task.id}/complete`, { completed: !task.completed }),
+      )
+      if (ok) await onToggle()
     } finally {
       setOptimistic(null)
       releaseAfterDelay()
@@ -93,8 +98,11 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     pendingRef.current = true
     setOptimisticDelta(d => d - 1)
     try {
-      await api.post(`/tasks/${task.id}/uncomplete-last`, {})
-      await onToggle()
+      const ok = await attempt(
+        `Der letzte Haken bei „${task.title}“ ließ sich nicht entfernen.`,
+        () => api.post(`/tasks/${task.id}/uncomplete-last`, {}),
+      )
+      if (ok) await onToggle()
     } finally {
       setOptimisticDelta(0)
       releaseAfterDelay()
@@ -109,8 +117,11 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     // umzuschalten - siehe handleClick.
     setOptimistic(skipped ? 'unskipped' : 'skipped')
     try {
-      await api.post(`/tasks/${task.id}/skip`, { skipped: !skipped })
-      await onToggle()
+      const ok = await attempt(
+        skipped ? `„${task.title}“ ließ sich nicht zurückholen.` : `„${task.title}“ ließ sich nicht überspringen.`,
+        () => api.post(`/tasks/${task.id}/skip`, { skipped: !skipped }),
+      )
+      if (ok) await onToggle()
     } finally {
       setOptimistic(null)
       releaseAfterDelay()

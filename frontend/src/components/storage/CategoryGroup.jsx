@@ -7,6 +7,7 @@ import { MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from 
 import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
 import SortableStorageItem from './SortableStorageItem.jsx'
 import StorageItemRow from './StorageItemRow.jsx'
 import DragHandle from '../ui/DragHandle.jsx'
@@ -21,6 +22,7 @@ function forDisplay(items, sortMode) {
 
 export default function CategoryGroup({ category, sortMode, arranging = false, onChanged, onAddItem, onEditItem }) {
   const dialog = useDialog()
+  const { attempt } = useNotice()
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: category.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
   const [editing, setEditing] = useState(false)
@@ -46,8 +48,11 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     const oldIndex = items.findIndex(i => i.id === active.id)
     const newIndex = items.findIndex(i => i.id === over.id)
     const reordered = arrayMove(items, oldIndex, newIndex)
-    await api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) })
-    await onChanged()
+    const ok = await attempt(
+      'Die neue Reihenfolge ließ sich nicht speichern.',
+      () => api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) }),
+    )
+    if (ok) await onChanged()
   }
 
   async function handleSave(e) {
@@ -55,7 +60,12 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     if (!name.trim()) return
     const parsedMin = parseQuantity(defaultMinQuantity)
     // Ungueltige Eingabe: bisherigen Wert behalten (Server ignoriert sie ohnehin).
-    await api.put(`/storage/categories/${category.id}`, { name: name.trim(), defaultMinQuantity: Number.isNaN(parsedMin) || parsedMin == null ? category.defaultMinQuantity : parsedMin })
+    const ok = await attempt(
+      `Die Kategorie „${category.name}“ ließ sich nicht speichern.`,
+      () => api.put(`/storage/categories/${category.id}`, { name: name.trim(), defaultMinQuantity: Number.isNaN(parsedMin) || parsedMin == null ? category.defaultMinQuantity : parsedMin }),
+    )
+    // Offen lassen, damit die Eingabe nicht verloren geht.
+    if (!ok) return
     setEditing(false)
     await onChanged()
   }
@@ -74,8 +84,11 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
       tone: 'danger',
     })
     if (!ok) return
-    await api.delete(`/storage/categories/${category.id}`)
-    await onChanged()
+    const deleted = await attempt(
+      `Die Kategorie „${category.name}“ ließ sich nicht löschen.`,
+      () => api.delete(`/storage/categories/${category.id}`),
+    )
+    if (deleted) await onChanged()
   }
 
   return (

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api } from '../api/client.js'
+import { api, AppError } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
+import { useNotice } from '../context/NoticeContext.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { useZoom, ZOOM_LEVELS, DEFAULT_ZOOM } from '../context/ZoomContext.jsx'
 import { urlBase64ToUint8Array } from '../lib/push.js'
@@ -23,6 +24,7 @@ const THEME_OPTIONS = [
 // in der Verwaltung (DESIGN.md, Bedienmuster 1).
 export default function Settings() {
   const { user, setUser, logout } = useAuth()
+  const { attempt } = useNotice()
   const { theme, setTheme } = useTheme()
   const { zoom, increaseZoom, decreaseZoom, resetZoom } = useZoom()
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -62,13 +64,22 @@ export default function Settings() {
     }
   }, [])
 
-  async function togglePush() {
+  function togglePush() {
+    return attempt(
+      `Push-Benachrichtigungen ließen sich nicht ${pushEnabled ? 'ausschalten' : 'einschalten'}.`,
+      switchPush,
+    )
+  }
+
+  async function switchPush() {
     const reg = await navigator.serviceWorker.ready
     if (pushEnabled) {
       const sub = await reg.pushManager.getSubscription()
       if (sub) {
-        await sub.unsubscribe()
+        // Erst beim Server abmelden: Scheitert das, ist noch nichts passiert,
+        // und der Schalter zeigt weiter das Richtige.
         await api.delete('/users/push-subscription', { endpoint: sub.endpoint })
+        await sub.unsubscribe()
       }
       setPushEnabled(false)
     } else {
@@ -82,6 +93,9 @@ export default function Settings() {
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyData.key),
+      }).catch(err => {
+        if (Notification.permission === 'denied') throw new AppError('Bitte erlaube Benachrichtigungen in den Browser-Einstellungen für diese Seite.')
+        throw err
       })
       const json = sub.toJSON()
       await api.post('/users/push-subscription', { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth })
@@ -89,12 +103,12 @@ export default function Settings() {
     }
   }
 
-  async function toggleVacation() {
-    try {
+  function toggleVacation() {
+    return attempt(`Der Urlaubsmodus ließ sich nicht ${vacationMode ? 'ausschalten' : 'einschalten'}.`, async () => {
       const updated = await api.put('/users/me/vacation', { vacationMode: !vacationMode })
       setVacationMode(updated.vacationMode)
       setUser(updated)
-    } catch {}
+    })
   }
 
   function toggleExitConfirm() {
@@ -104,12 +118,12 @@ export default function Settings() {
     else localStorage.setItem(HIDE_EXIT_CONFIRM_KEY, 'true')
   }
 
-  async function toggleWeatherNotify() {
-    try {
+  function toggleWeatherNotify() {
+    return attempt(`Die Benachrichtigung bei Regen ließ sich nicht ${weatherNotify ? 'ausschalten' : 'einschalten'}.`, async () => {
       const updated = await api.put('/users/me/weather-notifications', { enabled: !weatherNotify })
       setWeatherNotify(updated.notifyOnWeatherSkip)
       setUser(updated)
-    } catch {}
+    })
   }
 
   async function saveName() {
