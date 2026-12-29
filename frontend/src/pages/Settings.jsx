@@ -66,6 +66,7 @@ export default function Settings() {
 
   function togglePush() {
     return attempt(
+      'push',
       `Push-Benachrichtigungen ließen sich nicht ${pushEnabled ? 'ausschalten' : 'einschalten'}.`,
       switchPush,
     )
@@ -79,7 +80,9 @@ export default function Settings() {
         // Erst beim Server abmelden: Scheitert das, ist noch nichts passiert,
         // und der Schalter zeigt weiter das Richtige.
         await api.delete('/users/push-subscription', { endpoint: sub.endpoint })
-        await sub.unsubscribe()
+        // Ab hier kommt nichts mehr an, auch wenn der Browser das Abo behält.
+        setPushEnabled(false)
+        await sub.unsubscribe().catch(() => {})
       }
       setPushEnabled(false)
     } else {
@@ -104,7 +107,7 @@ export default function Settings() {
   }
 
   function toggleVacation() {
-    return attempt(`Der Urlaubsmodus ließ sich nicht ${vacationMode ? 'ausschalten' : 'einschalten'}.`, async () => {
+    return attempt('vacation', `Der Urlaubsmodus ließ sich nicht ${vacationMode ? 'ausschalten' : 'einschalten'}.`, async () => {
       const updated = await api.put('/users/me/vacation', { vacationMode: !vacationMode })
       setVacationMode(updated.vacationMode)
       setUser(updated)
@@ -119,7 +122,7 @@ export default function Settings() {
   }
 
   function toggleWeatherNotify() {
-    return attempt(`Die Benachrichtigung bei Regen ließ sich nicht ${weatherNotify ? 'ausschalten' : 'einschalten'}.`, async () => {
+    return attempt('weather-notify', `Die Benachrichtigung bei Regen ließ sich nicht ${weatherNotify ? 'ausschalten' : 'einschalten'}.`, async () => {
       const updated = await api.put('/users/me/weather-notifications', { enabled: !weatherNotify })
       setWeatherNotify(updated.notifyOnWeatherSkip)
       setUser(updated)

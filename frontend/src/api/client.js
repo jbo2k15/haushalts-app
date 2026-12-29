@@ -211,10 +211,14 @@ async function request(method, path, body, retry = true) {
     // von einer Stelle davor (etwa 502, solange ein Deploy läuft).
     const fallback = res.status >= 500 ? UNREACHABLE_MESSAGE : 'Unbekannter Fehler'
     const err = await res.json().catch(() => ({}))
+    // Bei einem unerwarteten Fehler antwortet das Backend mit einem Fachwort.
+    if (res.status === 500 && err?.error) throw new AppError('Auf dem Server ist etwas schiefgegangen.')
     throw new AppError(err?.error || fallback)
   }
 
-  return res.json()
+  // Kommt kein JSON, stammt die Antwort nicht von der App (etwa die
+  // Anmeldeseite eines WLAN-Portals).
+  return res.json().catch(() => { throw new AppError(UNREACHABLE_MESSAGE) })
 }
 
 // Deduplizierung gleichzeitig laufender identischer GETs: zwei parallel

@@ -8,6 +8,7 @@ import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboa
 import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
 import { useNotice } from '../../context/NoticeContext.jsx'
+import { shorten } from '../../lib/shorten.js'
 import SortableStorageItem from './SortableStorageItem.jsx'
 import StorageItemRow from './StorageItemRow.jsx'
 import DragHandle from '../ui/DragHandle.jsx'
@@ -29,7 +30,11 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
   const [name, setName] = useState(category.name)
   const [defaultMinQuantity, setDefaultMinQuantity] = useState(quantityInputValue(category.defaultMinQuantity))
 
-  const items = category.items
+  // Neue Reihenfolge sofort zeigen, nicht erst nach dem Speichern und
+  // Nachladen. Gilt nur für den Stand, auf dem verschoben wurde: Kommt ein
+  // neuer vom Server, zählt der.
+  const [moved, setMoved] = useState(null) // { base, items }
+  const items = moved?.base === category.items ? moved.items : category.items
   const displayItems = forDisplay(items, sortMode)
   // Griffe gibt es nur, solange "Reihenfolge ändern" eingeschaltet ist
   // (DESIGN.md, Bedienmuster 8), und das geht nur in "Meine Sortierung" - im
@@ -48,11 +53,15 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     const oldIndex = items.findIndex(i => i.id === active.id)
     const newIndex = items.findIndex(i => i.id === over.id)
     const reordered = arrayMove(items, oldIndex, newIndex)
+    setMoved({ base: category.items, items: reordered })
     const ok = await attempt(
+      `item-order:${category.id}`,
       'Die neue Reihenfolge ließ sich nicht speichern.',
       () => api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) }),
     )
-    if (ok) await onChanged()
+    // Nur den eigenen Zug zurücknehmen, keinen neueren.
+    if (!ok) setMoved(current => (current?.items === reordered ? null : current))
+    await onChanged()
   }
 
   async function handleSave(e) {
@@ -61,7 +70,8 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     const parsedMin = parseQuantity(defaultMinQuantity)
     // Ungueltige Eingabe: bisherigen Wert behalten (Server ignoriert sie ohnehin).
     const ok = await attempt(
-      `Die Kategorie „${category.name}“ ließ sich nicht speichern.`,
+      `category:${category.id}`,
+      `Die Kategorie „${shorten(category.name)}“ ließ sich nicht speichern.`,
       () => api.put(`/storage/categories/${category.id}`, { name: name.trim(), defaultMinQuantity: Number.isNaN(parsedMin) || parsedMin == null ? category.defaultMinQuantity : parsedMin }),
     )
     // Offen lassen, damit die Eingabe nicht verloren geht.
@@ -85,7 +95,8 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     })
     if (!ok) return
     const deleted = await attempt(
-      `Die Kategorie „${category.name}“ ließ sich nicht löschen.`,
+      `category:${category.id}`,
+      `Die Kategorie „${shorten(category.name)}“ ließ sich nicht löschen.`,
       () => api.delete(`/storage/categories/${category.id}`),
     )
     if (deleted) await onChanged()

@@ -3,6 +3,7 @@ import { formatQuantity } from '../../lib/quantity.js'
 import { api } from '../../api/client.js'
 import DragHandle from '../ui/DragHandle.jsx'
 import { useNotice } from '../../context/NoticeContext.jsx'
+import { shorten } from '../../lib/shorten.js'
 
 // Ampel-Logik (TODO.md "Vorratsschrank-Verwaltung"): neutral (gut) ->
 // warning-Token (niedrig, > 0 aber <= Mindestmenge) -> danger-Token (leer).
@@ -39,7 +40,18 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   const unsentRef = useRef(0)
   const timerRef = useRef(null)
   const inFlightRef = useRef(false)
-  const notice = useNotice()
+  const { show: showNotice, clear: clearNotice } = useNotice()
+  const noticeKey = `item:${item.id}`
+  const itemRef = useRef(item)
+  itemRef.current = item
+  // Menge, die eine gescheiterte Änderung ergeben hätte. Zeigt der Bestand sie
+  // nach dem Nachladen doch, ging nur die Antwort verloren.
+  const wantedRef = useRef(null)
+  useEffect(() => {
+    if (wantedRef.current === null || item.quantity !== wantedRef.current) return
+    wantedRef.current = null
+    clearNotice(noticeKey)
+  }, [item.quantity, noticeKey, clearNotice])
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
 
@@ -60,14 +72,17 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     if (delta === 0) { show(null); return }
     unsentRef.current = 0
     inFlightRef.current = true
-    notice.clear()
+    clearNotice(noticeKey)
+    wantedRef.current = null
+    const wanted = Math.max(0, round(itemRef.current.quantity + delta))
     try {
       const saved = await api.post(`/storage/items/${item.id}/adjust`, { delta })
       show(Math.max(0, round(saved.quantity + unsentRef.current)))
     } catch (err) {
       unsentRef.current = 0
       show(null)
-      notice.show(`Die Menge von „${item.name}“ ließ sich nicht ändern.`, err)
+      wantedRef.current = wanted
+      showNotice(noticeKey, `Die Menge von „${shorten(item.name)}“ ließ sich nicht ändern.`, err)
     } finally {
       inFlightRef.current = false
     }

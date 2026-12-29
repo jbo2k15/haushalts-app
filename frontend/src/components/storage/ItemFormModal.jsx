@@ -3,6 +3,7 @@ import { api } from '../../api/client.js'
 import Button from '../ui/Button.jsx'
 import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
 import { useDialog } from '../../context/DialogContext.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
 import { formatQuantity, parseQuantity, quantityInputValue } from '../../lib/quantity.js'
 
 // Anlegen/Bearbeiten eines Artikels. Kategorie-Wechsel ist möglich (siehe
@@ -21,6 +22,7 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
   const dialogRef = useRef(null)
   useDialogBehavior(true, onClose, dialogRef)
   const dialog = useDialog()
+  const { clear } = useNotice()
 
   // Löschen liegt hier im Bearbeiten-Dialog statt in der Zeile neben "+"
   // (DESIGN.md, Bedienmuster 4) und fragt weiterhin nach.
@@ -34,6 +36,7 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
     if (!ok) return
     try {
       await api.delete(`/storage/items/${item.id}`)
+      clear(`item:${item.id}`)
       await onSaved()
     } catch (err) {
       setError(err.message)
@@ -59,6 +62,8 @@ export default function ItemFormModal({ categoryId, item, autocomplete, location
         // zuruecksetzen und zwischenzeitliche Entnahmen verlieren.
         if (parsedQuantity !== item.quantity) payload.quantity = parsedQuantity
         await api.put(`/storage/items/${item.id}`, { ...payload, categoryId: selectedCategoryId })
+        // Eine ältere Meldung zu diesem Artikel stimmt jetzt nicht mehr.
+        clear(`item:${item.id}`)
       } else {
         await api.post(`/storage/categories/${selectedCategoryId}/items`, { ...payload, quantity: parsedQuantity })
       }

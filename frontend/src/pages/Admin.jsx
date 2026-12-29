@@ -248,10 +248,14 @@ export default function Admin() {
     const reordered = arrayMove(tasks, oldIndex, newIndex)
     setTasks(reordered)
     const ok = await attempt(
+      'task-order',
       'Die neue Reihenfolge ließ sich nicht speichern.',
       () => api.post('/tasks/admin/reorder', { orderedIds: reordered.map(t => t.id) }),
     )
-    if (!ok) setTasks(tasks)
+    if (ok) return
+    // Nur den eigenen Zug zurücknehmen, keinen neueren; dann neu laden.
+    setTasks(current => (current === reordered ? tasks : current))
+    loadTasks()
   }
 
   const byDueDate = (a, b) => (a.dueDate || '').localeCompare(b.dueDate || '') || a.sortOrder - b.sortOrder

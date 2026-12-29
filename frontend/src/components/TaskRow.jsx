@@ -1,8 +1,9 @@
-import { memo, useState, useRef } from 'react'
+import { memo, useEffect, useState, useRef } from 'react'
 import { api } from '../api/client.js'
 import { RotateCcw, SkipForward } from 'lucide-react'
 import Badge from './ui/Badge.jsx'
 import { useNotice } from '../context/NoticeContext.jsx'
+import { shorten } from '../lib/shorten.js'
 
 // Prioritäts-Indikator am linken Rand - eigene, feste Kennfarben (nicht Teil
 // der semantischen Token-Palette): Violett = hoch, Grau = niedrig.
@@ -29,7 +30,7 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
   // boolean optimistic flag isn't enough — track a pending +1/-1 instead.
   const [optimisticDelta, setOptimisticDelta] = useState(0)
   const pendingRef = useRef(false)
-  const { attempt } = useNotice()
+  const { attempt, clear } = useNotice()
 
   const count = isMulti ? Math.max(0, (task.count ?? 0) + optimisticDelta) : null
   const completed = isMulti ? count > 0
@@ -57,6 +58,25 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     setTimeout(() => { pendingRef.current = false }, RELEASE_DELAY_MS)
   }
 
+  // Scheitert eine Anfrage, kann sie trotzdem angekommen sein (nur die Antwort
+  // ging verloren). Deshalb danach auch neu laden und die Meldung wieder
+  // wegräumen, sobald die Liste das Gewollte zeigt. Sonst verleitete sie bei
+  // mehrfach erledigbaren Aufgaben dazu, doppelt zu zählen.
+  const noticeKey = `task:${task.id}`
+  const wantedRef = useRef(null) // (task) => true, wenn das Gewollte erreicht ist
+  useEffect(() => {
+    if (!wantedRef.current?.(task)) return
+    wantedRef.current = null
+    clear(noticeKey)
+  }, [task, noticeKey, clear])
+
+  async function run(text, action, wanted) {
+    wantedRef.current = null
+    const ok = await attempt(noticeKey, text, action)
+    if (!ok) wantedRef.current = wanted
+    await onToggle()
+  }
+
   async function handleClick() {
     // Uebersprungene Aufgaben nur ueber den Zurueckholen-Knopf reaktivieren,
     // nicht versehentlich per Tipp auf die Zeile abhaken.
@@ -65,10 +85,14 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     pendingRef.current = true
 
     if (isMulti) {
+      const before = task.count ?? 0
       setOptimisticDelta(d => d + 1)
       try {
-        const ok = await attempt(`„${task.title}“ ließ sich nicht abhaken.`, () => api.post(`/tasks/${task.id}/complete`, {}))
-        if (ok) await onToggle()
+        await run(
+          `„${shorten(task.title)}“ ließ sich nicht abhaken.`,
+          () => api.post(`/tasks/${task.id}/complete`, {}),
+          t => (t.count ?? 0) > before,
+        )
       } finally {
         setOptimisticDelta(0)
         releaseAfterDelay()
@@ -76,16 +100,17 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
       return
     }
 
-    setOptimistic(task.completed ? 'uncompleted' : 'completed')
+    const target = !task.completed
+    setOptimistic(target ? 'completed' : 'uncompleted')
     try {
       // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
       // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
       // erledigt, statt wieder geoeffnet zu werden.
-      const ok = await attempt(
-        task.completed ? `Der Haken bei „${task.title}“ ließ sich nicht entfernen.` : `„${task.title}“ ließ sich nicht abhaken.`,
-        () => api.post(`/tasks/${task.id}/complete`, { completed: !task.completed }),
+      await run(
+        target ? `„${shorten(task.title)}“ ließ sich nicht abhaken.` : `Der Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
+        () => api.post(`/tasks/${task.id}/complete`, { completed: target }),
+        t => !!t.completed === target,
       )
-      if (ok) await onToggle()
     } finally {
       setOptimistic(null)
       releaseAfterDelay()
@@ -96,13 +121,14 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     e.stopPropagation()
     if (pendingRef.current) return
     pendingRef.current = true
+    const before = task.count ?? 0
     setOptimisticDelta(d => d - 1)
     try {
-      const ok = await attempt(
-        `Der letzte Haken bei „${task.title}“ ließ sich nicht entfernen.`,
+      await run(
+        `Der letzte Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
         () => api.post(`/tasks/${task.id}/uncomplete-last`, {}),
+        t => (t.count ?? 0) < before,
       )
-      if (ok) await onToggle()
     } finally {
       setOptimisticDelta(0)
       releaseAfterDelay()
@@ -115,13 +141,14 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     pendingRef.current = true
     // Zielzustand mitschicken (ueberspringen bzw. zurueckholen) statt blind
     // umzuschalten - siehe handleClick.
-    setOptimistic(skipped ? 'unskipped' : 'skipped')
+    const target = !skipped
+    setOptimistic(target ? 'skipped' : 'unskipped')
     try {
-      const ok = await attempt(
-        skipped ? `„${task.title}“ ließ sich nicht zurückholen.` : `„${task.title}“ ließ sich nicht überspringen.`,
-        () => api.post(`/tasks/${task.id}/skip`, { skipped: !skipped }),
+      await run(
+        target ? `„${shorten(task.title)}“ ließ sich nicht überspringen.` : `„${shorten(task.title)}“ ließ sich nicht zurückholen.`,
+        () => api.post(`/tasks/${task.id}/skip`, { skipped: target }),
+        t => !!t.skipped === target,
       )
-      if (ok) await onToggle()
     } finally {
       setOptimistic(null)
       releaseAfterDelay()

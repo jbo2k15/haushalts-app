@@ -3,6 +3,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { api } from '../../api/client.js'
 import DragHandle from '../ui/DragHandle.jsx'
+import { shorten } from '../../lib/shorten.js'
 
 // Lagerort-Zeile: im Alltag Umbenennen/Löschen, mit eingeschaltetem
 // Sortieren nur Griff und Name - nur für Admins
@@ -22,7 +23,7 @@ export default function SortableLocationHeader({ location, sorting = false, atte
     e.preventDefault()
     if (!name.trim()) return
     const ok = await attempt(
-      `„${location.name}“ ließ sich nicht umbenennen.`,
+      `„${shorten(location.name)}“ ließ sich nicht umbenennen.`,
       () => api.put(`/storage/locations/${location.id}`, { name: name.trim() }),
     )
     // Offen lassen, damit die Eingabe nicht verloren geht.

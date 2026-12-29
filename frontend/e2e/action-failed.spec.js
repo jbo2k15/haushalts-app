@@ -45,6 +45,22 @@ async function openStorage(page) {
   await expect(page.getByRole('heading', { name: 'Vorrat', level: 1 })).toBeVisible()
 }
 
+// Wartet, bis ein Tipp ganz durch ist: Antwort (oder Fehler) der Aktion, dann
+// das Nachladen der Liste, dann die Sperre gegen Doppeltipps (TaskRow.jsx).
+// Der angezeigte Haken allein genügt nicht, er steht schon vorher da.
+async function tapAndSettle(page, action, tap) {
+  const isAction = r => new RegExp(`/api/tasks/[^/]+/${action}$`).test(new URL(r.url()).pathname)
+  const isList = r => new URL(r.url()).pathname === '/api/tasks' && r.method() === 'GET'
+  let done = false
+  const settled = Promise.race(['requestfinished', 'requestfailed'].map(e => page.waitForEvent(e, r => { if (isAction(r)) done = true; return isAction(r) })))
+  const listed = Promise.race(['requestfinished', 'requestfailed'].map(e => page.waitForEvent(e, r => done && isList(r))))
+  settled.catch(() => {}); listed.catch(() => {})
+  await tap()
+  await settled
+  await listed
+  await page.waitForTimeout(500)
+}
+
 test('Abhaken: Meldung statt stummem Zurückspringen, der nächste Versuch räumt sie weg', async ({ page }) => {
   const errors = unhandled(page)
   await login(page)
@@ -53,7 +69,7 @@ test('Abhaken: Meldung statt stummem Zurückspringen, der nächste Versuch räum
 
   let fail = true
   await page.route('**/api/tasks/*/complete', route => (fail ? route.abort('internetdisconnected') : route.continue()))
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht abhaken.')
   await expect(alert(page)).toContainText(UNREACHABLE)
   await expect(row).toHaveAttribute('data-completed', 'false')
@@ -63,23 +79,72 @@ test('Abhaken: Meldung statt stummem Zurückspringen, der nächste Versuch räum
   const nav = await page.getByRole('navigation', { name: 'Hauptnavigation' }).boundingBox()
   expect(bar.y + bar.height).toBeLessThanOrEqual(nav.y)
 
-  await page.waitForTimeout(500) // Sperre gegen Doppeltipps, siehe TaskRow.jsx
   fail = false
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(row).toHaveAttribute('data-completed', 'true')
   await expect(alert(page)).toBeEmpty()
 
   // Und zurück, mit eigenem Text.
-  await page.waitForTimeout(500)
   fail = true
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(alert(page)).toContainText('Der Haken bei „E2E Test Task“ ließ sich nicht entfernen.')
   await expect(row).toHaveAttribute('data-completed', 'true')
-  await page.waitForTimeout(500)
   fail = false
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(row).toHaveAttribute('data-completed', 'false')
+  await expect(alert(page)).toBeEmpty()
   expect(errors).toEqual([])
+})
+
+// Wer zügig mehrere Aufgaben abhakt, soll erfahren, dass die erste gescheitert
+// ist, auch wenn die zweite klappt.
+test('Eine gelungene Aktion räumt die Meldung einer anderen nicht weg, mehrere stehen beieinander', async ({ page }) => {
+  await login(page)
+  const broken = new Set(['E2E Test Task', 'E2E Sort Task A'])
+  const ids = {}
+  await page.route('**/api/tasks', async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const t of body.daily) ids[t.id] = t.title
+    return route.fulfill({ response, json: body })
+  })
+  await page.reload()
+  await expect(task(page, 'E2E Test Task')).toBeVisible()
+  await page.route('**/api/tasks/*/complete', route => {
+    const id = new URL(route.request().url()).pathname.split('/')[3]
+    return broken.has(ids[id]) ? route.abort('internetdisconnected') : route.continue()
+  })
+  await tapAndSettle(page, 'complete', () => task(page, 'E2E Test Task').click())
+  await tapAndSettle(page, 'complete', () => task(page, 'E2E Sort Task B').click())
+  await expect(task(page, 'E2E Sort Task B')).toHaveAttribute('data-completed', 'true')
+  await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht abhaken.')
+
+  await tapAndSettle(page, 'complete', () => task(page, 'E2E Sort Task A').click())
+  await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht abhaken.')
+  await expect(alert(page)).toContainText('„E2E Sort Task A“ ließ sich nicht abhaken.')
+  // Derselbe Grund steht nur einmal da.
+  expect((await alert(page).innerText()).split(UNREACHABLE).length - 1).toBe(1)
+
+  // Ausgangszustand wiederherstellen: Alle Dateien teilen sich eine Datenbank.
+  await tapAndSettle(page, 'complete', () => task(page, 'E2E Sort Task B').click())
+  await expect(task(page, 'E2E Sort Task B')).toHaveAttribute('data-completed', 'false')
+})
+
+// Der Server hat gespeichert, nur die Antwort ging verloren. Dann stimmt die
+// Meldung nicht und verleitete bei mehrfach erledigbaren Aufgaben zum
+// Doppelzählen. Nach dem Nachladen ist sie weg.
+test('Ging nur die Antwort verloren, bleibt keine falsche Meldung stehen', async ({ page }) => {
+  await login(page)
+  await page.route('**/api/tasks/*/complete', async route => {
+    await route.fetch()
+    return route.abort('connectionreset')
+  })
+  const multi = task(page, 'E2E Multi Task')
+  await tapAndSettle(page, 'complete', () => multi.click())
+  await expect(multi).toHaveAttribute('data-completed', 'true')
+  await expect(alert(page)).toBeEmpty()
+  await tapAndSettle(page, 'uncomplete-last', () => multi.getByTestId('undo-completion').click())
+  await expect(multi).toHaveAttribute('data-completed', 'false')
 })
 
 test('nennt den Grund, den der Server angibt, und bei einem 502 den verständlichen Text', async ({ page }) => {
@@ -87,15 +152,20 @@ test('nennt den Grund, den der Server angibt, und bei einem 502 den verständlic
   const row = task(page, 'E2E Multi Task')
   let answer = { status: 409, json: { error: 'Die Aufgabe ist gerade pausiert.' } }
   await page.route('**/api/tasks/*/complete', route => route.fulfill(answer))
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(alert(page)).toContainText('„E2E Multi Task“ ließ sich nicht abhaken.')
   await expect(alert(page)).toContainText('Die Aufgabe ist gerade pausiert.')
 
-  await page.waitForTimeout(500)
   answer = badGateway
-  await row.click()
+  await tapAndSettle(page, 'complete', () => row.click())
   await expect(alert(page)).toContainText(UNREACHABLE)
   await expect(alert(page)).not.toContainText('pausiert')
+
+  // Ein unerwarteter Fehler des Backends kommt ohne Fachwort an.
+  answer = { status: 500, json: { error: 'Interner Serverfehler' } }
+  await tapAndSettle(page, 'complete', () => row.click())
+  await expect(alert(page)).toContainText('Auf dem Server ist etwas schiefgegangen.')
+  await expect(alert(page)).not.toContainText('Interner')
 })
 
 test('Die Meldung lässt sich schließen, der Fokus kehrt zurück, und sie bleibt nicht über den Wechsel der Ansicht', async ({ page }) => {
@@ -105,7 +175,7 @@ test('Die Meldung lässt sich schließen, der Fokus kehrt zurück, und sie bleib
   const row = task(page, 'E2E Test Task')
   const checkbox = row.getByTestId('task-toggle')
   await checkbox.focus()
-  await page.keyboard.press('Enter')
+  await tapAndSettle(page, 'complete', () => page.keyboard.press('Enter'))
   await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht abhaken.')
   // Die Meldung nimmt den Fokus nicht weg.
   await expect(checkbox).toBeFocused()
@@ -116,8 +186,7 @@ test('Die Meldung lässt sich schließen, der Fokus kehrt zurück, und sie bleib
   await expect(closeButton(page)).toHaveCount(0)
   await expect(checkbox).toBeFocused()
 
-  await page.waitForTimeout(500)
-  await row.getByTestId('skip-task').click()
+  await tapAndSettle(page, 'skip', () => row.getByTestId('skip-task').click())
   await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht überspringen.')
   await page.getByTestId('nav-settings').click()
   await expect(page).toHaveURL('/settings')
@@ -165,12 +234,129 @@ test('Vorrat: gespeicherte Änderung mit gescheitertem Nachladen wird nicht als 
   await expect(alert(page)).not.toContainText('Salz')
 })
 
+// Was inzwischen geklappt hat, darf nicht weiter als gescheitert dastehen.
+test('Vorrat: gelungenes Speichern im Dialog und gelungenes Nachladen räumen die alte Meldung weg', async ({ page }) => {
+  await login(page)
+  const state = await mockStorage(page)
+  await openStorage(page)
+  await page.route('**/api/storage/items/*/adjust', route => route.abort('internetdisconnected'))
+  const row = page.locator('[data-testid="storage-item-row"][data-item-name="Tomaten"]')
+  await row.getByRole('button', { name: 'Menge erhöhen' }).click()
+  await expect(alert(page)).toContainText('Die Menge von „Tomaten“ ließ sich nicht ändern.')
+
+  await page.route('**/api/storage/items/art-1', route => {
+    state.locations[0].categories[0].items[0].quantity = 8
+    return route.fulfill({ json: { ok: true } })
+  })
+  await row.getByTestId('item-edit').click()
+  await page.getByLabel('Menge', { exact: true }).fill('8')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(row.getByTestId('item-quantity')).toHaveText('8')
+  await expect(alert(page)).toBeEmpty()
+})
+
+test('Das Kreuz lässt die Seite nicht springen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 500 })
+  await login(page)
+  const state = await mockStorage(page)
+  state.locations[0].categories[1].items = Array.from({ length: 30 }, (_, i) => ({ id: `g-${i}`, name: `Getränk ${i}`, quantity: 5, unit: null, minQuantity: null }))
+  await openStorage(page)
+  await page.route('**/api/storage/items/*/adjust', route => route.abort('internetdisconnected'))
+  await page.locator('[data-item-name="Tomaten"]').getByRole('button', { name: 'Menge erhöhen' }).click()
+  await expect(alert(page)).toContainText('Tomaten')
+  await page.evaluate(() => window.scrollTo(0, 900))
+  await closeButton(page).click()
+  await expect(alert(page)).toBeEmpty()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(800)
+})
+
+// Die Anfrage läuft noch, während sich jemand abmeldet. Auf der Anmeldeseite
+// haben Namen aus dem Haushalt nichts verloren.
+test('Nach dem Abmelden erscheint keine verspätete Meldung', async ({ page }) => {
+  await login(page)
+  await mockStorage(page)
+  await openStorage(page)
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/storage/items/*/adjust', async route => { await held; return route.abort('internetdisconnected') })
+  const sent = page.waitForRequest('**/api/storage/items/*/adjust')
+  await page.locator('[data-item-name="Tomaten"]').getByRole('button', { name: 'Menge erhöhen' }).click()
+  await sent
+  await page.getByTestId('nav-settings').click()
+  await page.getByRole('button', { name: 'Abmelden' }).click()
+  await expect(page).toHaveURL('/login')
+  const failed = page.waitForEvent('requestfailed', r => r.url().endsWith('/adjust'))
+  release()
+  await failed
+  await page.waitForTimeout(300)
+  await expect(page.getByText('Tomaten')).toHaveCount(0)
+})
+
+// Zwei Züge schnell nacheinander: Der zweite ist gespeichert, danach scheitert
+// der erste. Die Ansicht muss zeigen, was der Server hat.
+test('Verwaltung: ein später Fehler beim Sortieren überschreibt den neueren Stand nicht', async ({ page }) => {
+  await login(page)
+  await page.getByTestId('nav-admin').click()
+  let saved = null
+  await page.route('**/api/tasks/admin', async route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const response = await route.fetch()
+    const tasks = await response.json()
+    return route.fulfill({ response, json: saved ? saved.map(id => tasks.find(t => t.id === id)) : tasks })
+  })
+  let calls = 0
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/tasks/admin/reorder', async route => {
+    calls += 1
+    if (calls === 1) { await held; return route.abort('internetdisconnected') }
+    saved = route.request().postDataJSON().orderedIds
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.getByTestId('sort-start').click()
+  const handles = page.getByTestId('drag-handle')
+  const order = () => page.getByTestId('sortable-task').evaluateAll(els => els.map(el => el.dataset.taskTitle))
+  const before = await order()
+  async function moveFirstDown() {
+    await handles.first().focus()
+    for (const key of ['Space', 'ArrowDown', 'Space']) { await page.keyboard.press(key); await page.waitForTimeout(250) }
+  }
+  await moveFirstDown()
+  await expect.poll(order).not.toEqual(before)
+  await moveFirstDown()
+  await expect.poll(() => calls).toBe(2)
+  const afterSecond = await order()
+
+  const reloaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/tasks/admin')
+  release()
+  await reloaded
+  await expect(alert(page)).toContainText('Die neue Reihenfolge ließ sich nicht speichern.')
+  await expect.poll(order).toEqual(afterSecond)
+})
+
+test('Passwort vergessen verspricht keinen Link, wenn die Anfrage nicht durchkam', async ({ page }) => {
+  await page.goto('/forgot-password')
+  let fail = true
+  await page.route('**/api/auth/forgot-password', route => (fail ? route.abort('internetdisconnected') : route.fulfill({ json: { message: 'ok' } })))
+  await page.getByLabel('E-Mail').fill('kim@example.com')
+  await page.getByRole('button', { name: 'Link senden' }).click()
+  await expect(page.getByRole('alert')).toHaveText(UNREACHABLE)
+  await expect(page.getByText('hast du einen Link')).toHaveCount(0)
+  await expect(page.getByLabel('E-Mail')).toHaveValue('kim@example.com')
+  fail = false
+  await page.getByRole('button', { name: 'Link senden' }).click()
+  await expect(page.getByText('hast du einen Link')).toBeVisible()
+})
+
 test('Vorrat: die neue Reihenfolge der Kategorien ist sofort zu sehen', async ({ page }) => {
   await login(page)
   const state = await mockStorage(page)
   await openStorage(page)
   let fail = false
-  await page.route('**/api/storage/locations/*/categories/reorder', route => {
+  let release = () => {}
+  await page.route('**/api/storage/locations/*/categories/reorder', async route => {
+    // Der Server lässt sich Zeit; die Ansicht darf nicht darauf warten.
+    await new Promise(resolve => { release = resolve })
     if (fail) return route.abort('internetdisconnected')
     const { orderedIds } = route.request().postDataJSON()
     const [location] = state.locations
@@ -192,10 +378,16 @@ test('Vorrat: die neue Reihenfolge der Kategorien ist sofort zu sehen', async ({
   }
   await moveFirstDown()
   await expect.poll(names).toEqual(['Kategorie Getränke verschieben', 'Kategorie Konserven verschieben'])
+  const reloaded = page.waitForResponse(r => r.url().endsWith('/api/storage/locations'))
+  release()
+  await reloaded
+  await expect.poll(names).toEqual(['Kategorie Getränke verschieben', 'Kategorie Konserven verschieben'])
 
   // Scheitert das Speichern, steht wieder die gespeicherte Reihenfolge da.
   fail = true
   await moveFirstDown()
+  await expect.poll(names).toEqual(['Kategorie Konserven verschieben', 'Kategorie Getränke verschieben'])
+  release()
   await expect(alert(page)).toContainText('Die neue Reihenfolge ließ sich nicht speichern.')
   await expect.poll(names).toEqual(['Kategorie Getränke verschieben', 'Kategorie Konserven verschieben'])
 })
@@ -204,6 +396,7 @@ test('Vorrat: die neue Reihenfolge der Kategorien ist sofort zu sehen', async ({
 // im Dialog, nicht dahinter.
 test('Orte verwalten zeigt einen Fehler im Dialog und behält die Eingabe', async ({ page }) => {
   const errors = unhandled(page)
+  await page.setViewportSize({ width: 360, height: 740 })
   await login(page)
   await mockStorage(page)
   await openStorage(page)
@@ -217,6 +410,8 @@ test('Orte verwalten zeigt einen Fehler im Dialog und behält die Eingabe', asyn
   await dialog.getByRole('button', { name: 'Anlegen' }).click()
   await expect(dialog.getByRole('alert')).toHaveText(`„Dachboden“ ließ sich nicht anlegen. ${UNREACHABLE}`)
   await expect(dialog.getByPlaceholder('Name des Lagerorts')).toHaveValue('Dachboden')
+  // Am schmalen Handy war der Dialog hier zu breit und schnitt links Text ab.
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 
   await dialog.getByRole('button', { name: 'Keller bearbeiten' }).click()
   await dialog.getByLabel('Name des Lagerorts').fill('Vorratskeller')

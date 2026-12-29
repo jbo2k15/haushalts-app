@@ -16,7 +16,7 @@ function snoozeUntilTomorrow() {
 }
 
 export default function PushPromptBanner() {
-  const { show } = useNotice()
+  const { show, clear } = useNotice()
   const [visible, setVisible] = useState(false)
   const [denied, setDenied] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -51,6 +51,7 @@ export default function PushPromptBanner() {
   }, [])
 
   async function enable() {
+    clear('push')
     setLoading(true)
     try {
       const permission = await Notification.requestPermission()
@@ -79,7 +80,7 @@ export default function PushPromptBanner() {
       })
       setVisible(false)
     } catch (err) {
-      show('Push-Benachrichtigungen ließen sich nicht einschalten.', err)
+      show('push', 'Push-Benachrichtigungen ließen sich nicht einschalten.', err)
       snoozeUntilTomorrow()
       setVisible(false)
     }

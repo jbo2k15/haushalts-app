@@ -74,14 +74,19 @@ export default function Storage() {
 
   // Nachladen nach einer Änderung. Wirft nicht: Die Änderung selbst ist dann
   // schon gespeichert, und die Aufrufer sollen sie nicht als gescheitert melden.
-  const { show } = useNotice()
+  // Ist die Ansicht schon verlassen, geht das Nachladen niemanden mehr an.
+  const { show, clear } = useNotice()
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const reload = useCallback(async () => {
+    if (!mounted.current) return
     try {
       await load()
+      clear('storage')
     } catch (err) {
-      show('Der Vorrat ließ sich nicht neu laden. Die Anzeige ist vielleicht nicht aktuell.', err, { yieldTo: true })
+      if (mounted.current) show('storage', 'Der Vorrat ließ sich nicht neu laden. Die Anzeige ist vielleicht nicht aktuell.', err, { yieldTo: true })
     }
-  }, [load, show])
+  }, [load, show, clear])
 
   function setMode(mode) {
     setSortMode(mode)
@@ -117,7 +122,9 @@ export default function Storage() {
     try {
       await api.post('/storage/locations/reorder', { orderedIds: reordered.map(l => l.id) })
     } catch (err) {
-      setLocations(locations)
+      // Nur den eigenen Zug zurücknehmen, keinen neueren; dann neu laden.
+      setLocations(current => (current === reordered ? locations : current))
+      reload()
       throw err // den Fehler zeigt der Dialog
     }
   }

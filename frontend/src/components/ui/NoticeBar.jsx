@@ -2,44 +2,57 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useLocation } from 'react-router'
 import { CircleAlert, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { useCurrentNotice, useNotice } from '../../context/NoticeContext.jsx'
+import { useCurrentNotices, useNotice } from '../../context/NoticeContext.jsx'
 
-// Zeigt die Meldung aus NoticeContext über der Navigation. Sie verschwindet
+// Mehr passen am Handy nicht über die Navigation, ohne die Liste zu verdecken.
+const MAX_SHOWN = 3
+
+// Zeigt die Meldungen aus NoticeContext über der Navigation. Sie verschwinden
 // nicht von selbst nach einer Zeit: Wer langsam liest oder gerade wegschaut,
-// verpasste sie sonst. Sie geht beim nächsten Versuch, beim Wechsel der
-// Ansicht oder über das Kreuz.
+// verpasste sie sonst. Sie gehen, wenn dieselbe Sache noch einmal versucht
+// wird, beim Wechsel der Ansicht oder über das Kreuz.
 export default function NoticeBar() {
-  const notice = useCurrentNotice()
-  const { clear } = useNotice()
-  const { pathname } = useLocation()
-  const { pausedUntil } = useAuth()
-  const paused = pausedUntil !== null
+  const notices = useCurrentNotices()
+  const { clearAll } = useNotice()
+  const { pathname, search } = useLocation()
+  const { user, pausedUntil } = useAuth()
+  // Ohne Anmeldung keine Namen aus dem Haushalt: Eine Anfrage kann noch nach
+  // dem Abmelden scheitern. Und der ganzseitige Hinweis zur Pause
+  // (SessionPaused) sagt schon, was los ist.
+  const muted = !user || pausedUntil !== null
+  const visible = notices.length > 0 && !muted
 
-  useEffect(() => { clear() }, [pathname, clear])
-  // Der ganzseitige Hinweis zur Pause (SessionPaused) sagt schon, was los ist.
-  // Auch was während der Pause noch eintrifft, soll danach nicht auftauchen.
-  useEffect(() => { if (paused && notice) clear() }, [paused, notice, clear])
+  useEffect(() => { clearAll() }, [pathname, search, clearAll])
+  // Auch was währenddessen noch eintrifft, soll danach nicht auftauchen.
+  useEffect(() => { if (muted && notices.length) clearAll() }, [muted, notices, clearAll])
 
   function close() {
-    const { trigger } = notice
-    clear()
-    if (trigger?.isConnected) trigger.focus()
+    const { trigger } = notices.at(-1)
+    clearAll()
+    // Gibt es den Auslöser nicht mehr, nimmt die Navigation den Fokus, damit
+    // er nicht verloren geht. Ohne preventScroll spränge die Seite dorthin
+    // zurück, obwohl man inzwischen woanders liest.
+    const usable = trigger?.isConnected && trigger !== document.body
+    const target = usable ? trigger : document.querySelector('nav [aria-current="page"]')
+    target?.focus({ preventScroll: true })
   }
-
-  const visible = notice !== null && !paused
 
   // Die Meldung schwebt über dem Seitenende. Solange sie dasteht, ist die
   // Seite um ihre Höhe länger, damit sich auch der unterste Knopf darüber
   // hinausschieben lässt.
   const barRef = useRef(null)
-  const noticeId = notice?.id
   useLayoutEffect(() => {
     if (!visible) return
     const { style } = document.body
     const before = style.paddingBottom
     style.paddingBottom = `${barRef.current.offsetHeight + 8}px`
     return () => { style.paddingBottom = before }
-  }, [visible, noticeId])
+  }, [visible, notices])
+
+  const shown = notices.slice(-MAX_SHOWN)
+  const more = notices.length - shown.length
+  // Meist ist es für alle derselbe Grund (kein Netz); dann genügt er einmal.
+  const sameReason = shown.every(n => n.reason === shown[0].reason)
 
   return (
     <div ref={barRef} className={visible ? 'pointer-events-auto flex w-full max-w-md items-start gap-2 bg-danger-container text-on-danger-container border border-danger rounded-card pl-4 pr-1 py-1 shadow-e2' : undefined} data-testid="notice">
@@ -51,10 +64,16 @@ export default function NoticeBar() {
           Bereich mit dieser Rolle stünde auf jeder Seite als Warnung da. */}
       <div aria-live="assertive" aria-atomic="true" className={visible ? 'flex-1 min-w-0 py-2 text-sm break-words' : undefined}>
         {visible && (
-          <div key={notice.id}>
-            <p className="font-medium">{notice.text}</p>
-            {notice.reason && <p>{notice.reason}</p>}
-          </div>
+          <>
+            {shown.map(n => (
+              <div key={n.key}>
+                <p className="font-medium">{n.text}</p>
+                {!sameReason && n.reason && <p>{n.reason}</p>}
+              </div>
+            ))}
+            {more > 0 && <p>{more === 1 ? 'Eine weitere Änderung hat auch nicht geklappt.' : `${more} weitere Änderungen haben auch nicht geklappt.`}</p>}
+            {sameReason && shown[0].reason && <p>{shown[0].reason}</p>}
+          </>
         )}
       </div>
       {visible && (
