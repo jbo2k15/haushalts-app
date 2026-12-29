@@ -3,6 +3,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { api } from '../../api/client.js'
 import DragHandle from '../ui/DragHandle.jsx'
+import { shorten } from '../../lib/shorten.js'
 
 // Lagerort-Zeile: im Alltag Umbenennen/Löschen, mit eingeschaltetem
 // Sortieren nur Griff und Name - nur für Admins
@@ -11,7 +12,8 @@ import DragHandle from '../ui/DragHandle.jsx'
 // Zeigt nur den Ort selbst, keine Kategorien/Artikel mehr (die werden seit
 // "Vorrat: Orts-Chips + sticky Kategorie-Header" getrennt für den jeweils
 // aktiven Ort auf der Hauptseite gerendert, nicht mehr hier inline).
-export default function SortableLocationHeader({ location, sorting = false, onRename, onDelete }) {
+// `attempt(text, aktion)` kommt vom Dialog und zeigt einen Fehler dort an.
+export default function SortableLocationHeader({ location, sorting = false, attempt, onRename, onDelete }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: location.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
   const [editing, setEditing] = useState(false)
@@ -20,7 +22,12 @@ export default function SortableLocationHeader({ location, sorting = false, onRe
   async function handleRename(e) {
     e.preventDefault()
     if (!name.trim()) return
-    await api.put(`/storage/locations/${location.id}`, { name: name.trim() })
+    const ok = await attempt(
+      `„${shorten(location.name)}“ ließ sich nicht umbenennen.`,
+      () => api.put(`/storage/locations/${location.id}`, { name: name.trim() }),
+    )
+    // Offen lassen, damit die Eingabe nicht verloren geht.
+    if (!ok) return
     setEditing(false)
     await onRename()
   }

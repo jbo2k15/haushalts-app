@@ -1,7 +1,9 @@
-import { memo, useState, useRef } from 'react'
+import { memo, useEffect, useState, useRef } from 'react'
 import { api } from '../api/client.js'
 import { RotateCcw, SkipForward } from 'lucide-react'
 import Badge from './ui/Badge.jsx'
+import { useNotice } from '../context/NoticeContext.jsx'
+import { shorten } from '../lib/shorten.js'
 
 // Prioritäts-Indikator am linken Rand - eigene, feste Kennfarben (nicht Teil
 // der semantischen Token-Palette): Violett = hoch, Grau = niedrig.
@@ -28,6 +30,7 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
   // boolean optimistic flag isn't enough — track a pending +1/-1 instead.
   const [optimisticDelta, setOptimisticDelta] = useState(0)
   const pendingRef = useRef(false)
+  const { attempt, clear } = useNotice()
 
   const count = isMulti ? Math.max(0, (task.count ?? 0) + optimisticDelta) : null
   const completed = isMulti ? count > 0
@@ -50,71 +53,107 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
   // new click and immediately re-toggles the task. Keep the lock held for
   // a short grace period after the request completes to absorb it.
   const RELEASE_DELAY_MS = 400
+  const MULTI_WAIT_MS = 5000
 
   function releaseAfterDelay() {
     setTimeout(() => { pendingRef.current = false }, RELEASE_DELAY_MS)
   }
 
-  async function handleClick() {
+  // Scheitert eine Anfrage, kann sie trotzdem angekommen sein (nur die Antwort
+  // ging verloren). Deshalb danach auch neu laden und die Meldung wieder
+  // wegräumen, sobald die Liste das Gewollte zeigt. Sonst verleitete sie bei
+  // mehrfach erledigbaren Aufgaben dazu, doppelt zu zählen.
+  const noticeKey = `task:${task.id}`
+  const wantedRef = useRef(null) // (task) => true, wenn das Gewollte erreicht ist
+  useEffect(() => {
+    if (!wantedRef.current?.(task)) return
+    wantedRef.current = null
+    clear(noticeKey)
+  }, [task, noticeKey, clear])
+
+  // `showWanted` zeigt das Gewollte sofort und gibt eine Funktion zurück, die
+  // das wieder aufhebt. Klappt es, steht es bis zum Nachladen da. Scheitert es,
+  // springt die Zeile gleich zurück und nimmt den nächsten Tipp an: Bei
+  // schlechtem Netz kann das Nachladen lange dauern, und ein Haken neben
+  // „ließ sich nicht abhaken“ widerspräche sich.
+  async function run(text, action, wanted, showWanted) {
+    if (pendingRef.current) return
+    pendingRef.current = true
+    wantedRef.current = null
+    const undoOptimistic = showWanted()
+    const ok = await attempt(noticeKey, text, action)
+    if (!ok) {
+      wantedRef.current = wanted
+      undoOptimistic()
+      const reloaded = onToggle({ afterFailure: true })
+      // Mehrfach erledigbare Aufgaben zählen jeden Tipp. Ging nur die Antwort
+      // verloren, zählte der nächste doppelt; deshalb hier kurz abwarten, ob
+      // das Nachladen es zeigt. Sonst geht der Zielzustand mit, das ist sicher.
+      if (isMulti) await Promise.race([reloaded, new Promise(resolve => setTimeout(resolve, MULTI_WAIT_MS))])
+      releaseAfterDelay()
+      await reloaded
+      return
+    }
+    try {
+      await onToggle()
+    } finally {
+      undoOptimistic()
+      releaseAfterDelay()
+    }
+  }
+
+  const showState = state => () => { setOptimistic(state); return () => setOptimistic(null) }
+  const showDelta = delta => () => { setOptimisticDelta(delta); return () => setOptimisticDelta(0) }
+
+  function handleClick() {
     // Uebersprungene Aufgaben nur ueber den Zurueckholen-Knopf reaktivieren,
     // nicht versehentlich per Tipp auf die Zeile abhaken.
     if (skipped) return
-    if (pendingRef.current) return
-    pendingRef.current = true
 
     if (isMulti) {
-      setOptimisticDelta(d => d + 1)
-      try {
-        await api.post(`/tasks/${task.id}/complete`, {})
-        await onToggle()
-      } finally {
-        setOptimisticDelta(0)
-        releaseAfterDelay()
-      }
-      return
+      const before = task.count ?? 0
+      return run(
+        `„${shorten(task.title)}“ ließ sich nicht abhaken.`,
+        () => api.post(`/tasks/${task.id}/complete`, {}),
+        t => (t.count ?? 0) > before,
+        showDelta(1),
+      )
     }
 
-    setOptimistic(task.completed ? 'uncompleted' : 'completed')
-    try {
-      // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
-      // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
-      // erledigt, statt wieder geoeffnet zu werden.
-      await api.post(`/tasks/${task.id}/complete`, { completed: !task.completed })
-      await onToggle()
-    } finally {
-      setOptimistic(null)
-      releaseAfterDelay()
-    }
+    // Zielzustand mitschicken statt blind umzuschalten: ist die Ansicht
+    // veraltet (jemand anderes hat schon abgehakt), bleibt die Aufgabe
+    // erledigt, statt wieder geoeffnet zu werden.
+    const target = !task.completed
+    return run(
+      target ? `„${shorten(task.title)}“ ließ sich nicht abhaken.` : `Der Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
+      () => api.post(`/tasks/${task.id}/complete`, { completed: target }),
+      t => !!t.completed === target,
+      showState(target ? 'completed' : 'uncompleted'),
+    )
   }
 
-  async function handleUndo(e) {
+  function handleUndo(e) {
     e.stopPropagation()
-    if (pendingRef.current) return
-    pendingRef.current = true
-    setOptimisticDelta(d => d - 1)
-    try {
-      await api.post(`/tasks/${task.id}/uncomplete-last`, {})
-      await onToggle()
-    } finally {
-      setOptimisticDelta(0)
-      releaseAfterDelay()
-    }
+    const before = task.count ?? 0
+    return run(
+      `Der letzte Haken bei „${shorten(task.title)}“ ließ sich nicht entfernen.`,
+      () => api.post(`/tasks/${task.id}/uncomplete-last`, {}),
+      t => (t.count ?? 0) < before,
+      showDelta(-1),
+    )
   }
 
-  async function handleSkip(e) {
+  function handleSkip(e) {
     e.stopPropagation()
-    if (pendingRef.current) return
-    pendingRef.current = true
     // Zielzustand mitschicken (ueberspringen bzw. zurueckholen) statt blind
     // umzuschalten - siehe handleClick.
-    setOptimistic(skipped ? 'unskipped' : 'skipped')
-    try {
-      await api.post(`/tasks/${task.id}/skip`, { skipped: !skipped })
-      await onToggle()
-    } finally {
-      setOptimistic(null)
-      releaseAfterDelay()
-    }
+    const target = !skipped
+    return run(
+      target ? `„${shorten(task.title)}“ ließ sich nicht überspringen.` : `„${shorten(task.title)}“ ließ sich nicht zurückholen.`,
+      () => api.post(`/tasks/${task.id}/skip`, { skipped: target }),
+      t => !!t.skipped === target,
+      showState(target ? 'skipped' : 'unskipped'),
+    )
   }
 
   // Vorab-Info fuer einen gebankten Abfall-Termin (>= 3 Tage vor der Abholung,

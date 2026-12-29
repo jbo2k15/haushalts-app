@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { formatQuantity } from '../../lib/quantity.js'
 import { api } from '../../api/client.js'
 import DragHandle from '../ui/DragHandle.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
+import { shorten } from '../../lib/shorten.js'
 
 // Ampel-Logik (TODO.md "Vorratsschrank-Verwaltung"): neutral (gut) ->
 // warning-Token (niedrig, > 0 aber <= Mindestmenge) -> danger-Token (leer).
@@ -38,8 +40,31 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   const unsentRef = useRef(0)
   const timerRef = useRef(null)
   const inFlightRef = useRef(false)
+  const { show: showNotice, clear: clearNotice } = useNotice()
+  const noticeKey = `item:${item.id}`
+  const itemRef = useRef(item)
+  itemRef.current = item
+  // Menge, die eine gescheiterte Änderung ergeben hätte. Zeigt der Bestand sie
+  // nach dem Nachladen doch, ging nur die Antwort verloren.
+  const wantedRef = useRef(null)
+  // Zuletzt vom Server bestätigter Bestand, bis die Liste nachgeladen ist.
+  // Ohne ihn rechnete der zweite von zwei schnellen Tipps mit dem alten, und
+  // scheiterte das Nachladen, stünde wieder die Menge vor dem ersten da.
+  const savedRef = useRef(null)
+  useEffect(() => {
+    savedRef.current = null
+    if (isIdle()) show(null)
+    if (wantedRef.current === null || item.quantity !== wantedRef.current) return
+    wantedRef.current = null
+    clearNotice(noticeKey)
+  }, [item, noticeKey, clearNotice])
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
+
+  // Kein Tipp wartet, keine Anfrage läuft.
+  function isIdle() {
+    return unsentRef.current === 0 && !inFlightRef.current && !timerRef.current
+  }
 
   // Rundung verhindert Float-Reste (0,3 - 0,1).
   const round = value => Math.round(value * 100) / 100
@@ -58,19 +83,29 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     if (delta === 0) { show(null); return }
     unsentRef.current = 0
     inFlightRef.current = true
+    clearNotice(noticeKey)
+    wantedRef.current = null
+    const wanted = Math.max(0, round((savedRef.current ?? itemRef.current.quantity) + delta))
+    let failed = false
     try {
       const saved = await api.post(`/storage/items/${item.id}/adjust`, { delta })
+      savedRef.current = saved.quantity
       show(Math.max(0, round(saved.quantity + unsentRef.current)))
-    } catch {
+    } catch (err) {
+      failed = true
       unsentRef.current = 0
-      show(null)
+      show(savedRef.current)
+      wantedRef.current = wanted
+      showNotice(noticeKey, `Die Menge von „${shorten(item.name)}“ ließ sich nicht ändern.`, err)
     } finally {
       inFlightRef.current = false
     }
     // Waehrend der Anfrage weiter getippt: den Rest nachschicken.
     if (unsentRef.current !== 0) return flush()
-    await onChangedRef.current()
-    if (unsentRef.current === 0 && !inFlightRef.current && !timerRef.current) show(null)
+    // Ist ein früherer Tipp gespeichert, soll ein gescheitertes Nachladen sich
+    // melden: Dann ist die übrige Anzeige wirklich veraltet.
+    await onChangedRef.current({ afterFailure: failed && savedRef.current === null })
+    if (isIdle()) show(savedRef.current)
   }
 
   function changeQuantity(step) {

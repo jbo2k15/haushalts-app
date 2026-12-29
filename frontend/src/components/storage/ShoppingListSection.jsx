@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client.js'
 import Card from '../ui/Card.jsx'
 import Badge from '../ui/Badge.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
+import { shorten } from '../../lib/shorten.js'
 
 // Einkaufsliste (TODO.md "Vorratsschrank-Verwaltung"): Artikel bei/unter der
 // Mindestmenge, über alle Lagerorte hinweg - bewusst kein Task/Aufgabe,
@@ -10,21 +12,43 @@ import Badge from '../ui/Badge.jsx'
 // Bestands, ist nur nicht mehr knapp.
 export default function ShoppingListSection({ refreshKey, onChanged }) {
   const [items, setItems] = useState(null)
+  const { attempt, show, clear } = useNotice()
+  const failedRef = useRef(new Set()) // Artikel, deren Abhaken gescheitert ist
 
-  async function load() {
-    setItems(await api.get('/storage/low-stock'))
-  }
-
-  useEffect(() => { load() }, [refreshKey])
+  useEffect(() => {
+    let stale = false
+    api.get('/storage/low-stock').then(list => {
+      if (stale) return
+      setItems(list)
+      clear('shopping-list')
+      // Steht der Artikel nicht mehr da, ist er doch abgehakt; dann ging nur
+      // die Antwort verloren.
+      for (const id of failedRef.current) {
+        if (list.some(item => item.id === id)) continue
+        failedRef.current.delete(id)
+        clear(`item:${id}`)
+      }
+    }, err => {
+      // Ohne Liste fehlt der ganze Abschnitt. Das sähe aus, als wäre nichts knapp.
+      if (!stale) show('shopping-list', 'Die Einkaufsliste ließ sich nicht laden.', err)
+    })
+    return () => { stale = true }
+  }, [refreshKey, show, clear])
 
   async function handleCheck(item) {
     // +1, nicht genau minQuantity: die Ampel-Logik zählt "quantity <=
     // minQuantity" weiterhin als "niedrig" (Reorder-Point-Semantik, siehe
     // StorageItemRow) - exakt auf die Mindestmenge zu heben würde den
     // Artikel sonst nicht aus der Einkaufsliste entlassen.
-    await api.patch(`/storage/items/${item.id}/quantity`, { quantity: item.minQuantity + 1 })
-    await load()
-    await onChanged()
+    failedRef.current.delete(item.id)
+    const ok = await attempt(
+      `item:${item.id}`,
+      `„${shorten(item.name)}“ ließ sich nicht als eingekauft markieren.`,
+      () => api.patch(`/storage/items/${item.id}/quantity`, { quantity: item.minQuantity + 1 }),
+    )
+    if (!ok) failedRef.current.add(item.id)
+    // Lädt die Seite neu und darüber (refreshKey) auch diese Liste.
+    await onChanged({ afterFailure: !ok })
   }
 
   if (!items || items.length === 0) return null

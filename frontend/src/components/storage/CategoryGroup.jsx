@@ -7,6 +7,9 @@ import { MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from 
 import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { api } from '../../api/client.js'
 import { useDialog } from '../../context/DialogContext.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
+import { useOrderSaver } from '../../hooks/useOrderSaver.js'
+import { shorten } from '../../lib/shorten.js'
 import SortableStorageItem from './SortableStorageItem.jsx'
 import StorageItemRow from './StorageItemRow.jsx'
 import DragHandle from '../ui/DragHandle.jsx'
@@ -21,13 +24,19 @@ function forDisplay(items, sortMode) {
 
 export default function CategoryGroup({ category, sortMode, arranging = false, onChanged, onAddItem, onEditItem }) {
   const dialog = useDialog()
+  const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: category.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(category.name)
   const [defaultMinQuantity, setDefaultMinQuantity] = useState(quantityInputValue(category.defaultMinQuantity))
 
-  const items = category.items
+  // Neue Reihenfolge sofort zeigen, nicht erst nach dem Speichern und
+  // Nachladen. Gilt nur für den Stand, auf dem verschoben wurde: Kommt ein
+  // neuer vom Server, zählt der.
+  const [moved, setMoved] = useState(null) // { base, items }
+  const items = moved?.base === category.items ? moved.items : category.items
   const displayItems = forDisplay(items, sortMode)
   // Griffe gibt es nur, solange "Reihenfolge ändern" eingeschaltet ist
   // (DESIGN.md, Bedienmuster 8), und das geht nur in "Meine Sortierung" - im
@@ -46,8 +55,16 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     const oldIndex = items.findIndex(i => i.id === active.id)
     const newIndex = items.findIndex(i => i.id === over.id)
     const reordered = arrayMove(items, oldIndex, newIndex)
-    await api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) })
-    await onChanged()
+    setMoved({ base: category.items, items: reordered })
+    let latest = true // false: ein neuerer Zug hat diesen überholt
+    const ok = await attempt(
+      `item-order:${category.id}`,
+      'Die neue Reihenfolge ließ sich nicht speichern.',
+      async () => { latest = await saveOrder(() => api.post(`/storage/categories/${category.id}/items/reorder`, { orderedIds: reordered.map(i => i.id) })) },
+    )
+    if (ok && !latest) return
+    if (!ok) setMoved(null)
+    await onChanged({ afterFailure: !ok })
   }
 
   async function handleSave(e) {
@@ -55,7 +72,13 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
     if (!name.trim()) return
     const parsedMin = parseQuantity(defaultMinQuantity)
     // Ungueltige Eingabe: bisherigen Wert behalten (Server ignoriert sie ohnehin).
-    await api.put(`/storage/categories/${category.id}`, { name: name.trim(), defaultMinQuantity: Number.isNaN(parsedMin) || parsedMin == null ? category.defaultMinQuantity : parsedMin })
+    const ok = await attempt(
+      `category:${category.id}`,
+      `Die Kategorie „${shorten(category.name)}“ ließ sich nicht speichern.`,
+      () => api.put(`/storage/categories/${category.id}`, { name: name.trim(), defaultMinQuantity: Number.isNaN(parsedMin) || parsedMin == null ? category.defaultMinQuantity : parsedMin }),
+    )
+    // Offen lassen, damit die Eingabe nicht verloren geht.
+    if (!ok) return
     setEditing(false)
     await onChanged()
   }
@@ -74,8 +97,12 @@ export default function CategoryGroup({ category, sortMode, arranging = false, o
       tone: 'danger',
     })
     if (!ok) return
-    await api.delete(`/storage/categories/${category.id}`)
-    await onChanged()
+    const deleted = await attempt(
+      `category:${category.id}`,
+      `Die Kategorie „${shorten(category.name)}“ ließ sich nicht löschen.`,
+      () => api.delete(`/storage/categories/${category.id}`),
+    )
+    if (deleted) await onChanged()
   }
 
   return (

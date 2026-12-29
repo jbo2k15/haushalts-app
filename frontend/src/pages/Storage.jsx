@@ -3,6 +3,8 @@ import { arrayMove } from '@dnd-kit/sortable'
 import { api } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useDialog } from '../context/DialogContext.jsx'
+import { useNotice } from '../context/NoticeContext.jsx'
+import { useOrderSaver } from '../hooks/useOrderSaver.js'
 import LocationSection from '../components/storage/LocationSection.jsx'
 import ShoppingListSection from '../components/storage/ShoppingListSection.jsx'
 import StorageLocationChips from '../components/storage/StorageLocationChips.jsx'
@@ -71,6 +73,25 @@ export default function Storage() {
 
   useEffect(() => { firstLoad() }, [firstLoad])
 
+  // Nachladen nach einer Änderung. Wirft nicht: Die Änderung selbst ist dann
+  // schon gespeichert, und die Aufrufer sollen sie nicht als gescheitert melden.
+  // Ist die Ansicht schon verlassen, geht das Nachladen niemanden mehr an.
+  const { show, clear } = useNotice()
+  const saveOrder = useOrderSaver()
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  // `afterFailure`: Die Änderung davor ist gescheitert und schon gemeldet. Dass
+  // auch das Nachladen nicht klappt, hat denselben Grund und sagt nichts Neues.
+  const reload = useCallback(async ({ afterFailure = false } = {}) => {
+    if (!mounted.current) return
+    try {
+      await load()
+      clear('storage')
+    } catch (err) {
+      if (mounted.current && !afterFailure) show('storage', 'Der Vorrat ließ sich nicht neu laden. Die Anzeige ist vielleicht nicht aktuell.', err)
+    }
+  }, [load, show, clear])
+
   function setMode(mode) {
     setSortMode(mode)
     // Im Auffüll-Modus gibt es nichts zu sortieren.
@@ -102,7 +123,14 @@ export default function Storage() {
     const newIndex = locations.findIndex(l => l.id === over.id)
     const reordered = arrayMove(locations, oldIndex, newIndex)
     setLocations(reordered)
-    await api.post('/storage/locations/reorder', { orderedIds: reordered.map(l => l.id) })
+    try {
+      await saveOrder(() => api.post('/storage/locations/reorder', { orderedIds: reordered.map(l => l.id) }))
+    } catch (err) {
+      // Erst zurücknehmen, dann zeigen, was der Server wirklich hat.
+      setLocations(current => (current === reordered ? locations : current))
+      reload({ afterFailure: true })
+      throw err // den Fehler zeigt der Dialog
+    }
   }
 
   async function handleAddLocation(name) {
@@ -110,7 +138,7 @@ export default function Storage() {
     // Neu angelegter Ort wird sofort aktiv - man legt ihn ja an, um direkt
     // Kategorien/Artikel darin zu erfassen, nicht um ihn erstmal zu suchen.
     selectLocation(created.id)
-    await load()
+    await reload()
   }
 
   async function handleDeleteLocation(location) {
@@ -122,7 +150,7 @@ export default function Storage() {
     })
     if (!ok) return
     await api.delete(`/storage/locations/${location.id}`)
-    await load()
+    await reload()
   }
 
   if (!locations && loadFailed) {
@@ -154,7 +182,7 @@ export default function Storage() {
         </header>
 
         <main>
-        <ShoppingListSection refreshKey={refreshKey} onChanged={load} />
+        <ShoppingListSection refreshKey={refreshKey} onChanged={reload} />
 
         {locations.length === 0 ? (
           <div className="text-center py-12">
@@ -215,11 +243,12 @@ export default function Storage() {
               if (!activeLocation) return null
               return (
                 <LocationSection
+                  key={activeLocation.id}
                   location={activeLocation}
                   sortMode={sortMode}
                   arranging={arranging}
                   autocomplete={autocomplete}
-                  onChanged={load}
+                  onChanged={reload}
                   onAddItem={categoryId => setModalTarget({ categoryId })}
                   onEditItem={(categoryId, item) => setModalTarget({ categoryId, item })}
                 />
@@ -233,7 +262,7 @@ export default function Storage() {
           <ManageLocationsModal
             locations={locations}
             onClose={() => setManageLocationsOpen(false)}
-            onChanged={load}
+            onChanged={reload}
             onDragEnd={handleLocationDragEnd}
             onAddLocation={handleAddLocation}
             onDeleteLocation={handleDeleteLocation}
@@ -248,7 +277,7 @@ export default function Storage() {
           autocomplete={autocomplete}
           locations={locations}
           onClose={() => setModalTarget(null)}
-          onSaved={async () => { setModalTarget(null); await load() }}
+          onSaved={async () => { setModalTarget(null); await reload() }}
         />
       )}
     </div>

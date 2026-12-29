@@ -5,6 +5,8 @@ import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinat
 import SortableLocationHeader from './SortableLocationHeader.jsx'
 import Button from '../ui/Button.jsx'
 import { useDialogBehavior } from '../../hooks/useDialogBehavior.js'
+import { AppError } from '../../api/client.js'
+import { shorten } from '../../lib/shorten.js'
 
 // Admin-Verwaltung der Lagerorte (umbenennen/löschen/umsortieren) - vorher
 // inline auf der Vorrat-Seite, jetzt als Modal ausgelagert (TODO.md "Vorrat:
@@ -18,6 +20,7 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
   const [newLocationName, setNewLocationName] = useState('')
   // Griffe erscheinen erst nach "Sortieren" (DESIGN.md, Bedienmuster 8).
   const [sorting, setSorting] = useState(false)
+  const [error, setError] = useState('')
   const dialogRef = useRef(null)
   useDialogBehavior(true, onClose, dialogRef)
 
@@ -27,10 +30,25 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  // Fehler stehen hier im Dialog und nicht in der Meldung über der Navigation
+  // (NoticeContext): Die läge hinter dem Dialog, und der Fokus käme nicht hin.
+  async function attempt(text, action) {
+    setError('')
+    try {
+      await action()
+      return true
+    } catch (err) {
+      setError(err instanceof AppError ? `${text} ${err.message}` : text)
+      return false
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!newLocationName.trim()) return
-    await onAddLocation(newLocationName.trim())
+    const name = newLocationName.trim()
+    if (!name) return
+    // Offen lassen, wenn es scheitert, damit die Eingabe nicht verloren geht.
+    if (!await attempt(`„${shorten(name)}“ ließ sich nicht anlegen.`, () => onAddLocation(name))) return
     setNewLocationName('')
     setAddingLocation(false)
   }
@@ -56,19 +74,23 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
           <button onClick={onClose} aria-label="Schließen" className="shrink-0 w-11 h-11 -my-2 -mr-2 flex items-center justify-center text-ink-faint hover:text-ink text-lg leading-none">✕</button>
         </div>
 
+        {/* Immer im Dokument, auch leer (siehe ui/NoticeBar.jsx). */}
+        <p role="alert" className={error ? 'text-sm text-danger' : 'sr-only'}>{error}</p>
+
         {locations.length === 0 && (
           <p className="text-sm text-ink-faint text-center py-4">Noch kein Lagerort angelegt.</p>
         )}
 
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={event => attempt('Die neue Reihenfolge ließ sich nicht speichern.', () => onDragEnd(event))}>
           <SortableContext items={locations.map(l => l.id)} strategy={verticalListSortingStrategy}>
             {locations.map(location => (
               <SortableLocationHeader
                 key={location.id}
                 location={location}
                 sorting={sorting}
+                attempt={attempt}
                 onRename={onChanged}
-                onDelete={() => onDeleteLocation(location)}
+                onDelete={() => attempt(`„${shorten(location.name)}“ ließ sich nicht löschen.`, () => onDeleteLocation(location))}
               />
             ))}
           </SortableContext>
@@ -77,16 +99,18 @@ export default function ManageLocationsModal({ locations, onClose, onChanged, on
         {sorting && <p className="text-xs text-ink-muted" role="status">Zieh einen Ort am Griff an seinen Platz.</p>}
 
         {sorting ? null : addingLocation ? (
-          <form onSubmit={handleSubmit} className="flex gap-2">
+          // Feld in eigener Zeile: Neben beiden Knöpfen war der Dialog auf
+          // schmalen Handys zu breit und schnitt links den Text ab.
+          <form onSubmit={handleSubmit} className="flex flex-wrap justify-end gap-2">
             <input
               autoFocus
               value={newLocationName}
               onChange={e => setNewLocationName(e.target.value)}
               placeholder="Name des Lagerorts"
-              className="flex-1 rounded-control border border-outline-strong px-3 py-2 text-sm bg-surface-container"
+              className="w-full rounded-control border border-outline-strong px-3 py-2 text-sm bg-surface-container"
             />
-            <Button type="submit" variant="primary">Anlegen</Button>
-            <Button type="button" variant="ghost" onClick={() => setAddingLocation(false)}>Abbrechen</Button>
+            <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAddingLocation(false)}>Abbrechen</Button>
+            <Button type="submit" variant="primary" className="min-h-11">Anlegen</Button>
           </form>
         ) : (
           <Button variant="secondary" onClick={() => setAddingLocation(true)} className="w-full">+ Lagerort</Button>

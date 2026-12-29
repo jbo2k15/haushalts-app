@@ -9,12 +9,20 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   async function handleSubmit(e) {
     e.preventDefault()
     setLoading(true)
-    try { await api.post('/auth/forgot-password', { email }) } catch {}
-    setSent(true)
+    setError('')
+    // Ob es das Konto gibt, verrät der Server nie. Ein Fehler betrifft also die
+    // Anfrage selbst (kein Netz, zu viele Versuche); dann keinen Link versprechen.
+    try {
+      await api.post('/auth/forgot-password', { email })
+      setSent(true)
+    } catch (err) {
+      setError(err.message)
+    }
     setLoading(false)
   }
 
@@ -36,6 +44,7 @@ export default function ForgotPassword() {
           <h1 className="text-2xl font-semibold text-ink">Passwort vergessen</h1>
         </div>
         <form onSubmit={handleSubmit} className="bg-surface-container rounded-card border border-outline p-6 space-y-4">
+          {error && <div role="alert" className="bg-danger-container border border-danger text-on-danger-container rounded-card p-3 text-sm">{error}</div>}
           <div>
             <label htmlFor="forgot-email" className="block text-sm text-ink-muted mb-1">E-Mail</label>
             <input

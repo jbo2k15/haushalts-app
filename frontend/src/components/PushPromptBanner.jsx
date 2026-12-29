@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client.js'
 import { urlBase64ToUint8Array } from '../lib/push.js'
+import { useNotice } from '../context/NoticeContext.jsx'
 import Button from './ui/Button.jsx'
 
 const SNOOZE_KEY = 'pushSnoozedUntil'
@@ -15,6 +16,7 @@ function snoozeUntilTomorrow() {
 }
 
 export default function PushPromptBanner() {
+  const { show, clear } = useNotice()
   const [visible, setVisible] = useState(false)
   const [denied, setDenied] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -49,6 +51,7 @@ export default function PushPromptBanner() {
   }, [])
 
   async function enable() {
+    clear('push')
     setLoading(true)
     try {
       const permission = await Notification.requestPermission()
@@ -76,7 +79,8 @@ export default function PushPromptBanner() {
         auth: json.keys.auth,
       })
       setVisible(false)
-    } catch {
+    } catch (err) {
+      show('push', 'Push-Benachrichtigungen ließen sich nicht einschalten.', err)
       snoozeUntilTomorrow()
       setVisible(false)
     }

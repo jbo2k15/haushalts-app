@@ -5,20 +5,20 @@ import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboa
 import { api } from '../../api/client.js'
 import CategoryGroup from './CategoryGroup.jsx'
 import Button from '../ui/Button.jsx'
+import { useNotice } from '../../context/NoticeContext.jsx'
+import { useOrderSaver } from '../../hooks/useOrderSaver.js'
+import { shorten } from '../../lib/shorten.js'
 
 // Kategorien innerhalb eines Lagerorts - Anlegen/Umsortieren offen für alle
 // Haushaltsmitglieder (nur Lagerorte selbst sind Admin-only, siehe TODO.md).
 export default function LocationSection({ location, sortMode, arranging = false, autocomplete, onChanged, onAddItem, onEditItem }) {
-  const [categories, setCategories] = useState(location.categories)
+  const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
+  // Neue Reihenfolge sofort zeigen, siehe CategoryGroup.
+  const [moved, setMoved] = useState(null) // { base, categories }
+  const categories = moved?.base === location.categories ? moved.categories : location.categories
   const [addingCategory, setAddingCategory] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
-
-  // location.categories ändert sich nach jedem Reload (onChanged lädt die
-  // ganze Seite neu und übergibt eine neue location-Prop) - lokalen State
-  // damit synchron halten, statt zwei Wahrheitsquellen zu riskieren.
-  if (location.categories !== categories && location.categories) {
-    setCategories(location.categories)
-  }
 
   const sensors = useSensors(
     useSensor(MouseSensor),
@@ -32,14 +32,28 @@ export default function LocationSection({ location, sortMode, arranging = false,
     const oldIndex = categories.findIndex(c => c.id === active.id)
     const newIndex = categories.findIndex(c => c.id === over.id)
     const reordered = arrayMove(categories, oldIndex, newIndex)
-    setCategories(reordered)
-    await api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) })
+    setMoved({ base: location.categories, categories: reordered })
+    let latest = true // false: ein neuerer Zug hat diesen überholt
+    const ok = await attempt(
+      `category-order:${location.id}`,
+      'Die neue Reihenfolge ließ sich nicht speichern.',
+      async () => { latest = await saveOrder(() => api.post(`/storage/locations/${location.id}/categories/reorder`, { orderedIds: reordered.map(c => c.id) })) },
+    )
+    if (ok && !latest) return
+    if (!ok) setMoved(null)
+    await onChanged({ afterFailure: !ok })
   }
 
   async function handleAddCategory(e) {
     e.preventDefault()
     if (!newCategoryName.trim()) return
-    await api.post(`/storage/locations/${location.id}/categories`, { name: newCategoryName.trim() })
+    const ok = await attempt(
+      'category-new',
+      `Die Kategorie „${shorten(newCategoryName.trim())}“ ließ sich nicht anlegen.`,
+      () => api.post(`/storage/locations/${location.id}/categories`, { name: newCategoryName.trim() }),
+    )
+    // Offen lassen, damit die Eingabe nicht verloren geht.
+    if (!ok) return
     setNewCategoryName('')
     setAddingCategory(false)
     await onChanged()

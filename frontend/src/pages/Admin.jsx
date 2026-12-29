@@ -7,6 +7,8 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js'
 import { useRestoreFocus } from '../hooks/useRestoreFocus.js'
 import { useDialog } from '../context/DialogContext.jsx'
+import { useNotice } from '../context/NoticeContext.jsx'
+import { useOrderSaver } from '../hooks/useOrderSaver.js'
 import TaskFormFields from '../components/admin/TaskFormFields.jsx'
 import TasksTab from '../components/admin/TasksTab.jsx'
 import HouseholdTab from '../components/admin/HouseholdTab.jsx'
@@ -33,6 +35,8 @@ const withStatus = (key, value) => current => ({ ...current, [key]: value })
 // Einstellungen an der richtigen Stelle landen.
 export default function Admin() {
   const dialog = useDialog()
+  const { attempt } = useNotice()
+  const saveOrder = useOrderSaver()
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
@@ -132,7 +136,13 @@ export default function Admin() {
   useEffect(() => { loadTasks() }, [])
 
   async function handleExport() {
-    const data = await api.get('/tasks/admin/export')
+    let data
+    try {
+      data = await api.get('/tasks/admin/export')
+    } catch (err) {
+      dialog.alert(`Die Aufgaben ließen sich nicht exportieren. ${err.message}`)
+      return
+    }
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -143,15 +153,22 @@ export default function Admin() {
   }
 
   async function handleImport(e) {
-    const file = e.target.files[0]
+    const input = e.target
+    const file = input.files[0]
     if (!file) return
     const text = await file.text()
+    // Gleich zurücksetzen: Sonst löst dieselbe Datei nach einem Fehler nichts
+    // mehr aus, weil sich die Auswahl für den Browser nicht geändert hat.
+    input.value = ''
     let data
     try { data = JSON.parse(text) } catch { dialog.alert('Ungültige JSON-Datei'); return }
-    const result = await api.post('/tasks/admin/import', data)
-    dialog.alert(result.message)
-    loadTasks()
-    e.target.value = ''
+    try {
+      const result = await api.post('/tasks/admin/import', data)
+      dialog.alert(result.message)
+      loadTasks()
+    } catch (err) {
+      dialog.alert(`Die Aufgaben ließen sich nicht importieren. ${err.message}`)
+    }
   }
 
   async function handleSubmit(e) {
@@ -232,7 +249,15 @@ export default function Admin() {
     const newIndex = tasks.findIndex(t => t.id === over.id)
     const reordered = arrayMove(tasks, oldIndex, newIndex)
     setTasks(reordered)
-    await api.post('/tasks/admin/reorder', { orderedIds: reordered.map(t => t.id) })
+    const ok = await attempt(
+      'task-order',
+      'Die neue Reihenfolge ließ sich nicht speichern.',
+      () => saveOrder(() => api.post('/tasks/admin/reorder', { orderedIds: reordered.map(t => t.id) })),
+    )
+    if (ok) return
+    // Erst zurücknehmen, dann zeigen, was der Server wirklich hat.
+    setTasks(current => (current === reordered ? tasks : current))
+    loadTasks()
   }
 
   const byDueDate = (a, b) => (a.dueDate || '').localeCompare(b.dueDate || '') || a.sortOrder - b.sortOrder
