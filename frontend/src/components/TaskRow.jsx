@@ -53,6 +53,7 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
   // new click and immediately re-toggles the task. Keep the lock held for
   // a short grace period after the request completes to absorb it.
   const RELEASE_DELAY_MS = 400
+  const MULTI_WAIT_MS = 5000
 
   function releaseAfterDelay() {
     setTimeout(() => { pendingRef.current = false }, RELEASE_DELAY_MS)
@@ -84,8 +85,13 @@ const TaskRow = memo(function TaskRow({ task, onToggle }) {
     if (!ok) {
       wantedRef.current = wanted
       undoOptimistic()
+      const reloaded = onToggle({ afterFailure: true })
+      // Mehrfach erledigbare Aufgaben zählen jeden Tipp. Ging nur die Antwort
+      // verloren, zählte der nächste doppelt; deshalb hier kurz abwarten, ob
+      // das Nachladen es zeigt. Sonst geht der Zielzustand mit, das ist sicher.
+      if (isMulti) await Promise.race([reloaded, new Promise(resolve => setTimeout(resolve, MULTI_WAIT_MS))])
       releaseAfterDelay()
-      await onToggle({ afterFailure: true })
+      await reloaded
       return
     }
     try {

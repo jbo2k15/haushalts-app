@@ -350,6 +350,31 @@ test('Abhaken: nach dem Fehlschlag wartet die Zeile nicht auf das Nachladen, die
   await expect(row).toHaveAttribute('data-completed', 'false')
 })
 
+// Mehrfach erledigbare Aufgaben zählen jeden Tipp. Solange unklar ist, ob der
+// erste angekommen ist, darf der zweite nicht mitzählen.
+test('Mehrfach erledigbar: verlorene Antwort und langsames Nachladen zählen nicht doppelt', async ({ page }) => {
+  await login(page)
+  const multi = task(page, 'E2E Multi Task')
+  await expect(multi).toBeVisible()
+  let posts = 0
+  await page.route('**/api/tasks/*/complete', async route => { posts += 1; await route.fetch(); return route.abort('connectionreset') })
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/tasks', async route => { await held; return route.continue() })
+  await multi.click()
+  await expect(alert(page)).toContainText('„E2E Multi Task“ ließ sich nicht abhaken.')
+  await expect(multi).toHaveAttribute('data-completed', 'false')
+  await page.waitForTimeout(600)
+  await multi.click()
+  release()
+  await expect(multi).toHaveAttribute('data-completed', 'true')
+  await expect(alert(page)).toBeEmpty()
+  await page.waitForTimeout(500)
+  expect(posts).toBe(1)
+  await tapAndSettle(page, 'uncomplete-last', () => multi.getByTestId('undo-completion').click())
+  await expect(multi).toHaveAttribute('data-completed', 'false')
+})
+
 test('Vorrat: Plus scheitert, während der Dialog offen ist; Speichern ohne Menge verschweigt das nicht', async ({ page }) => {
   await login(page)
   await mockStorage(page)
@@ -397,6 +422,43 @@ test('Vorrat: von zwei schnellen Tipps scheitert der zweite, und das wird gemeld
   await expect(row.getByTestId('item-quantity')).toHaveText('6')
   await page.waitForTimeout(300)
   await expect(alert(page)).toContainText('Die Menge von „Tomaten“ ließ sich nicht ändern.')
+})
+
+// Der erste Tipp ist gespeichert, dann ist das Netz weg. Stünde wieder die
+// Menge von vorher da, wiederholte man beide Tipps und zählte einen doppelt.
+test('Vorrat: bricht das Netz nach dem ersten Tipp weg, bleibt der gespeicherte Bestand stehen', async ({ page }) => {
+  await login(page)
+  const state = await mockStorage(page)
+  await openStorage(page)
+  let calls = 0
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/storage/items/*/adjust', async route => {
+    if (++calls > 1) return route.abort('internetdisconnected')
+    await held
+    return route.fulfill({ json: { id: 'art-1', quantity: 6 } })
+  })
+  let offline = true
+  await page.route('**/api/storage/locations', route => (offline ? route.abort('internetdisconnected') : route.fallback()))
+  const row = page.locator('[data-testid="storage-item-row"][data-item-name="Tomaten"]')
+  const plus = row.getByRole('button', { name: 'Menge erhöhen' })
+  await plus.click()
+  await expect.poll(() => calls).toBe(1)
+  await plus.click()
+  await expect(row.getByTestId('item-quantity')).toHaveText('7')
+  release()
+  await expect(alert(page)).toContainText('Die Menge von „Tomaten“ ließ sich nicht ändern.')
+  await expect(alert(page)).toContainText('Der Vorrat ließ sich nicht neu laden.')
+  await page.waitForTimeout(300)
+  await expect(row.getByTestId('item-quantity')).toHaveText('6')
+
+  // Sobald der Server wieder antwortet, zählt allein sein Bestand.
+  offline = false
+  state.locations[0].categories[0].items[0].quantity = 4
+  await page.getByTestId('shopping-list-row').waitFor()
+  await page.route('**/api/storage/items/*/quantity', route => route.fulfill({ json: { ok: true } }))
+  await page.getByTestId('shopping-list-row').click()
+  await expect(row.getByTestId('item-quantity')).toHaveText('4')
 })
 
 // Eine ältere Meldung zu etwas anderem darf nicht verdecken, dass die Anzeige

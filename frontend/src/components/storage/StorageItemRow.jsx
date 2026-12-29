@@ -48,16 +48,23 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
   // nach dem Nachladen doch, ging nur die Antwort verloren.
   const wantedRef = useRef(null)
   // Zuletzt vom Server bestätigter Bestand, bis die Liste nachgeladen ist.
-  // Ohne ihn rechnete der zweite von zwei schnellen Tipps mit dem alten.
+  // Ohne ihn rechnete der zweite von zwei schnellen Tipps mit dem alten, und
+  // scheiterte das Nachladen, stünde wieder die Menge vor dem ersten da.
   const savedRef = useRef(null)
   useEffect(() => {
     savedRef.current = null
+    if (isIdle()) show(null)
     if (wantedRef.current === null || item.quantity !== wantedRef.current) return
     wantedRef.current = null
     clearNotice(noticeKey)
   }, [item, noticeKey, clearNotice])
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
+
+  // Kein Tipp wartet, keine Anfrage läuft.
+  function isIdle() {
+    return unsentRef.current === 0 && !inFlightRef.current && !timerRef.current
+  }
 
   // Rundung verhindert Float-Reste (0,3 - 0,1).
   const round = value => Math.round(value * 100) / 100
@@ -87,7 +94,7 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     } catch (err) {
       failed = true
       unsentRef.current = 0
-      show(null)
+      show(savedRef.current)
       wantedRef.current = wanted
       showNotice(noticeKey, `Die Menge von „${shorten(item.name)}“ ließ sich nicht ändern.`, err)
     } finally {
@@ -95,8 +102,10 @@ export default function StorageItemRow({ item, defaultMinQuantity, onChanged, on
     }
     // Waehrend der Anfrage weiter getippt: den Rest nachschicken.
     if (unsentRef.current !== 0) return flush()
-    await onChangedRef.current({ afterFailure: failed })
-    if (unsentRef.current === 0 && !inFlightRef.current && !timerRef.current) show(null)
+    // Ist ein früherer Tipp gespeichert, soll ein gescheitertes Nachladen sich
+    // melden: Dann ist die übrige Anzeige wirklich veraltet.
+    await onChangedRef.current({ afterFailure: failed && savedRef.current === null })
+    if (isIdle()) show(savedRef.current)
   }
 
   function changeQuantity(step) {
