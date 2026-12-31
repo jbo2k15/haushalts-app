@@ -34,8 +34,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Stichtag: mitgezogene Pakete, die jünger als drei Tage sind, bleiben draußen,
-# so wie beim Einspielen selbst.
+# Stichtag: Mitgezogene Pakete, die jünger als drei Tage sind, bleiben draußen.
+# Liegt das Einspielen länger zurück, kann hier trotzdem eine neuere Version
+# stehen als in der package-lock.json; die Ausgabe nennt deshalb beide.
 BEFORE="$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)"
 npm install --prefix "$TMP" --before "$BEFORE" --ignore-scripts --no-audit --no-fund --loglevel=error "node-ical@$VERSION" </dev/null >/dev/null
 docker compose exec -T backend mkdir -p /tmp/ical-new </dev/null
