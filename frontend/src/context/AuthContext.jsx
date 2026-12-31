@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
-import { api, setAccessToken, clearAccessToken, refreshSession, SESSION_PAUSED_EVENT, PAUSE_MAX_MS } from '../api/client.js'
+import { setAccessToken, endSession, refreshSession, SESSION_PAUSED_EVENT, PAUSE_MAX_MS } from '../api/client.js'
 
 const AuthContext = createContext(null)
 
@@ -108,9 +108,12 @@ export function AuthProvider({ children }) {
     setLoading(false)
   }
 
+  // Wirft, wenn es nicht klappt; dann bleibt man sichtbar angemeldet. Auf einem
+  // geteilten Gerät soll niemand die Anmeldeseite für abgemeldet halten.
   async function logout() {
-    try { await api.post('/auth/logout') } catch {}
-    clearAccessToken()
+    if (!await endSession()) return
+    // Die Pause fragte, ob noch eine Sitzung besteht. Das ist jetzt geklärt.
+    setPause(null)
     setUser(null)
   }
 

@@ -313,11 +313,10 @@ test('Nach dem Abmelden erscheint keine verspätete Meldung', async ({ page }) =
 
 // Bei schlechtem Netz kann das Nachladen lange dauern. Der Haken darf nicht
 // neben der Meldung stehen bleiben, und der nächste Versuch muss durchgehen.
-test('Abhaken: nach dem Fehlschlag wartet die Zeile nicht auf das Nachladen, die Liste verrutscht nicht', async ({ page }) => {
+test('Abhaken: nach dem Fehlschlag wartet die Zeile nicht auf das Nachladen', async ({ page }) => {
   await login(page)
   const row = task(page, 'E2E Test Task')
   await expect(row).toBeVisible()
-  const top = (await row.boundingBox()).y
   let posts = 0
   let release
   const held = new Promise(resolve => { release = resolve })
@@ -337,17 +336,31 @@ test('Abhaken: nach dem Fehlschlag wartet die Zeile nicht auf das Nachladen, die
   await expect(row).toHaveAttribute('data-completed', 'true')
   await expect(alert(page)).toBeEmpty()
 
-  // Das alte Nachladen scheitert erst jetzt. Es holt den Haken nicht zurück,
-  // und kein Hinweis schiebt die Liste unter dem Finger weg.
+  // Das alte Nachladen scheitert erst jetzt. Es holt den Haken nicht zurück.
   const fresh = page.waitForResponse(r => new URL(r.url()).pathname === '/api/tasks')
   release()
   await fresh
   await page.waitForTimeout(500)
   await expect(row).toHaveAttribute('data-completed', 'true')
-  expect((await row.boundingBox()).y).toBe(top)
 
   await tapAndSettle(page, 'complete', () => row.click())
   await expect(row).toHaveAttribute('data-completed', 'false')
+})
+
+// Der Hinweis "Verbindung unterbrochen" schöbe die Liste direkt nach dem Tipp
+// nach unten, und der nächste träfe die falsche Aufgabe. Hier gelingt bewusst
+// kein Tipp: Ein Haken änderte den Begrüßungssatz darüber, der je nach
+// Tageszeit umbricht und die Liste ebenfalls verschiebt.
+test('Abhaken: scheitert auch das Nachladen, verrutscht die Liste nicht', async ({ page }) => {
+  await login(page)
+  const row = task(page, 'E2E Test Task')
+  await expect(row).toBeVisible()
+  const top = (await row.boundingBox()).y
+  await page.route('**/api/tasks/*/complete', route => route.abort('internetdisconnected'))
+  await page.route('**/api/tasks', route => route.abort('internetdisconnected'))
+  await tapAndSettle(page, 'complete', () => row.click())
+  await expect(alert(page)).toContainText('„E2E Test Task“ ließ sich nicht abhaken.')
+  expect((await row.boundingBox()).y).toBe(top)
 })
 
 // Mehrfach erledigbare Aufgaben zählen jeden Tipp. Solange unklar ist, ob der
