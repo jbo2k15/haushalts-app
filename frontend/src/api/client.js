@@ -246,7 +246,8 @@ async function request(method, path, body, retry = true, signal) {
 // nichts sagt.
 //
 // Gibt false zurück, wenn sich inzwischen jemand neu angemeldet hat. Das
-// Abmelden galt der alten Sitzung und lässt die neue in Ruhe.
+// Abmelden galt der alten Sitzung; die Ansicht der neuen bleibt stehen. War es
+// schon beim Server, löscht seine Antwort trotzdem das neue Cookie (TODO.md).
 const LOGOUT_TIMEOUT_MS = 15 * 1000
 
 export function endSession() {
