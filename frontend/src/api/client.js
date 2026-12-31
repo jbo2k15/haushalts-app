@@ -165,15 +165,28 @@ async function doRefresh({ force = false } = {}) {
 // Das passiert leicht, wenn mehrere Tabs im selben Moment merken, dass das
 // Netz zurück ist. Die Sperre des Browsers lässt sie nacheinander laufen. Es
 // gibt sie nur über https und auf localhost; ohne sie bleibt es beim Alten.
-function oneTabAtATime(run) {
+function oneTabAtATime(run, options = {}) {
   const locks = globalThis.navigator?.locks
-  return locks?.request ? locks.request('haushalt-sitzungserneuerung', run) : run()
+  return locks?.request ? locks.request('haushalt-sitzungserneuerung', options, run) : run()
 }
 
 // Verhindert parallele Refresh-Requests, im Tab und über Tabs hinweg
 export async function refreshSession(options) {
-  if (!refreshPromise) refreshPromise = oneTabAtATime(() => doRefresh(options)).finally(() => { refreshPromise = null })
+  if (!refreshPromise) refreshPromise = startRefresh(options).finally(() => { refreshPromise = null })
   return refreshPromise
+}
+
+let endingSession = null // läuft, solange das Abmelden unterwegs ist
+
+async function startRefresh(options) {
+  // Erst das Abmelden zu Ende bringen, siehe endSession. War es erfolgreich,
+  // gibt es nichts mehr zu erneuern.
+  if (endingSession) {
+    const epoch = sessionEpoch
+    await endingSession.catch(() => {})
+    if (epoch !== sessionEpoch) return { superseded: true }
+  }
+  return oneTabAtATime(() => doRefresh(options))
 }
 
 async function request(method, path, body, retry = true, signal) {
@@ -226,23 +239,46 @@ async function request(method, path, body, retry = true, signal) {
 // nur er löschen (HttpOnly). Ohne ihn stünde zwar die Anmeldeseite da, nach dem
 // Neuladen wäre man aber wieder angemeldet.
 //
-// Läuft gerade eine Sitzungserneuerung, wartet das Abmelden sie ab, auch die
-// eines anderen Tabs. Sonst könnte ihr frisches Cookie nach dem Löschen
-// eintreffen, und die Sitzung bestünde weiter.
+// Abmelden und Sitzungserneuerung laufen nie zugleich, auch nicht über Tabs
+// hinweg. Sonst könnte das frische Cookie der Erneuerung nach dem Löschen
+// eintreffen, und die Sitzung bestünde weiter. Das Zeitlimit gilt für alles
+// zusammen, auch für das Warten; niemand soll vor einem Knopf sitzen, der
+// nichts sagt.
+//
+// Gibt false zurück, wenn sich inzwischen jemand neu angemeldet hat. Das
+// Abmelden galt der alten Sitzung und lässt die neue in Ruhe.
 const LOGOUT_TIMEOUT_MS = 15 * 1000
 
-export async function endSession() {
-  if (refreshPromise) await refreshPromise.catch(() => {})
-  await oneTabAtATime(async () => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS)
-    try {
-      await request('POST', '/auth/logout', undefined, false, controller.signal)
-    } finally {
-      clearTimeout(timer)
-    }
+export function endSession() {
+  if (!endingSession) endingSession = doEndSession().finally(() => { endingSession = null })
+  return endingSession
+}
+
+async function doEndSession() {
+  const epoch = sessionEpoch
+  const controller = new AbortController()
+  const { signal } = controller
+  const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS)
+  const timedOut = new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new AppError(UNREACHABLE_MESSAGE)))
   })
+  try {
+    // Ohne https gibt es die Sperre des Browsers nicht; dann hilft nur das
+    // Warten auf die Erneuerung im eigenen Tab.
+    if (refreshPromise) await Promise.race([refreshPromise.catch(() => {}), timedOut])
+    await Promise.race([
+      timedOut,
+      oneTabAtATime(async () => {
+        if (epoch !== sessionEpoch) return
+        await request('POST', '/auth/logout', undefined, false, signal)
+      }, { signal }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+  if (epoch !== sessionEpoch) return false
   clearAccessToken()
+  return true
 }
 
 // Deduplizierung gleichzeitig laufender identischer GETs: zwei parallel

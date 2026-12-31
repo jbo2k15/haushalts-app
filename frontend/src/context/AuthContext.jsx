@@ -111,7 +111,9 @@ export function AuthProvider({ children }) {
   // Wirft, wenn es nicht klappt; dann bleibt man sichtbar angemeldet. Auf einem
   // geteilten Gerät soll niemand die Anmeldeseite für abgemeldet halten.
   async function logout() {
-    await endSession()
+    if (!await endSession()) return
+    // Die Pause fragte, ob noch eine Sitzung besteht. Das ist jetzt geklärt.
+    setPause(null)
     setUser(null)
   }
 

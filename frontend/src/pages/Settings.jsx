@@ -70,8 +70,9 @@ export default function Settings() {
   async function handleLogout() {
     if (loggingOut) return
     setLoggingOut(true)
-    const ok = await attempt('logout', 'Das Abmelden hat nicht geklappt. Du bist noch angemeldet.', logout)
-    if (!ok) setLoggingOut(false)
+    // „Vermutlich“: Ging nur die Antwort verloren, ist man doch abgemeldet.
+    await attempt('logout', 'Das Abmelden hat nicht geklappt. Vermutlich bist du noch angemeldet.', logout)
+    setLoggingOut(false)
   }
 
   function togglePush() {
