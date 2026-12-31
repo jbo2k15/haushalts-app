@@ -176,7 +176,7 @@ export async function refreshSession(options) {
   return refreshPromise
 }
 
-async function request(method, path, body, retry = true) {
+async function request(method, path, body, retry = true, signal) {
   const headers = { 'Content-Type': 'application/json' }
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
 
@@ -187,6 +187,7 @@ async function request(method, path, body, retry = true) {
       headers,
       credentials: 'include',
       body: body ? JSON.stringify(body) : undefined,
+      signal,
     })
   } catch {
     // Keine Antwort. Der Browser meldet das nur auf Englisch.
@@ -219,6 +220,29 @@ async function request(method, path, body, retry = true) {
   // Kommt kein JSON, stammt die Antwort nicht von der App (etwa die
   // Anmeldeseite eines WLAN-Portals).
   return res.json().catch(() => { throw new AppError(UNREACHABLE_MESSAGE) })
+}
+
+// Abmelden. Wirft, wenn der Server es nicht bestätigt: Das Sitzungs-Cookie kann
+// nur er löschen (HttpOnly). Ohne ihn stünde zwar die Anmeldeseite da, nach dem
+// Neuladen wäre man aber wieder angemeldet.
+//
+// Läuft gerade eine Sitzungserneuerung, wartet das Abmelden sie ab, auch die
+// eines anderen Tabs. Sonst könnte ihr frisches Cookie nach dem Löschen
+// eintreffen, und die Sitzung bestünde weiter.
+const LOGOUT_TIMEOUT_MS = 15 * 1000
+
+export async function endSession() {
+  if (refreshPromise) await refreshPromise.catch(() => {})
+  await oneTabAtATime(async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS)
+    try {
+      await request('POST', '/auth/logout', undefined, false, controller.signal)
+    } finally {
+      clearTimeout(timer)
+    }
+  })
+  clearAccessToken()
 }
 
 // Deduplizierung gleichzeitig laufender identischer GETs: zwei parallel

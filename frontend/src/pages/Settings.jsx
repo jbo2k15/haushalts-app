@@ -36,6 +36,7 @@ export default function Settings() {
   const [nameError, setNameError] = useState('')
   const [vacationMode, setVacationMode] = useState(user?.vacationMode || false)
   const [weatherNotify, setWeatherNotify] = useState(user?.notifyOnWeatherSkip ?? true)
+  const [loggingOut, setLoggingOut] = useState(false)
   const [exitConfirmEnabled, setExitConfirmEnabled] = useState(() => localStorage.getItem(HIDE_EXIT_CONFIRM_KEY) !== 'true')
 
   useEffect(() => {
@@ -63,6 +64,15 @@ export default function Settings() {
       })
     }
   }, [])
+
+  // Der Knopf bleibt bedienbar (ein gesperrter verlöre den Fokus); weitere
+  // Tipps laufen ins Leere, solange der erste unterwegs ist.
+  async function handleLogout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    const ok = await attempt('logout', 'Das Abmelden hat nicht geklappt. Du bist noch angemeldet.', logout)
+    if (!ok) setLoggingOut(false)
+  }
 
   function togglePush() {
     return attempt(
@@ -311,7 +321,7 @@ export default function Settings() {
           )}
 
           <Card className="p-4">
-            <Button variant="secondary" onClick={logout} className="w-full" data-testid="logout">Abmelden</Button>
+            <Button variant="secondary" onClick={handleLogout} className="w-full min-h-11" data-testid="logout">{loggingOut ? 'Wird abgemeldet …' : 'Abmelden'}</Button>
           </Card>
           <p className="text-center text-xs text-ink-faint">Version {__APP_VERSION__}</p>
         </main>
